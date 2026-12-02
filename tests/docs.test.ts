@@ -56,13 +56,19 @@ interface Snippet {
 
 const FENCED_TS_BLOCK = /```ts\n([\s\S]*?)```/g;
 
-function readmeSnippets(): Snippet[] {
-  const readme = readFileSync(path.join(repoRoot, "README.md"), "utf8");
-  return [...readme.matchAll(FENCED_TS_BLOCK)].map((match, index) => ({
-    label: `README.md snippet ${String(index + 1)}`,
+function markdownSnippets(relativeFile: string): Snippet[] {
+  const text = readFileSync(path.join(repoRoot, relativeFile), "utf8");
+  return [...text.matchAll(FENCED_TS_BLOCK)].map((match, index) => ({
+    label: `${relativeFile} snippet ${String(index + 1)}`,
     source: match[1] ?? "",
   }));
 }
+
+function readmeSnippets(): Snippet[] {
+  return markdownSnippets("README.md");
+}
+
+const REFERENCE = path.join("docs", "reference.md");
 
 function srcFiles(): string[] {
   // src/internal/** is never re-exported from index.ts (see AGENTS.md), so a
@@ -178,7 +184,11 @@ function compiles(snippet: Snippet): { ok: boolean; output: string } {
 }
 
 describe("documented examples compile against the public API", () => {
-  const snippets = [...readmeSnippets(), ...exampleSnippets()];
+  const snippets = [
+    ...readmeSnippets(),
+    ...markdownSnippets(REFERENCE),
+    ...exampleSnippets(),
+  ];
 
   it("found at least one snippet to check", () => {
     expect(snippets.length).toBeGreaterThan(0);
@@ -196,7 +206,7 @@ describe("documented examples compile against the public API", () => {
   );
 });
 
-describe("README's CharadeError example", () => {
+describe("the reference's CharadeError example", () => {
   it("matches runtime behavior", () => {
     const reasonOf = (error: unknown): string =>
       error instanceof CharadeError ? error.code : "unknown";
@@ -206,8 +216,8 @@ describe("README's CharadeError example", () => {
     // snippet — a `// => "..."` comment is inert to tsc. Compare the
     // annotation against the real, current output here, so a stale or
     // typo'd claimed result still fails loudly.
-    const readme = readFileSync(path.join(repoRoot, "README.md"), "utf8");
-    expect(readme).toContain(`// => ${JSON.stringify(result)}`);
+    const reference = readFileSync(path.join(repoRoot, REFERENCE), "utf8");
+    expect(reference).toContain(`// => ${JSON.stringify(result)}`);
   });
 });
 

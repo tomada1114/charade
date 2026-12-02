@@ -2,11 +2,20 @@
 
 [![CI](https://github.com/tomada1114/charade/actions/workflows/ci.yml/badge.svg)](https://github.com/tomada1114/charade/actions/workflows/ci.yml)
 
+**English** | [日本語](docs/README.ja.md)
+
 Short 2D animations where stick figures act out an idea — written as code by AI agents.
 
 <p align="center">
   <img src="docs/media/debugging.gif" width="432" alt="A stick figure stuck on a bug at 3 a.m. despairs, bangs its head on the desk, gets an idea, types furiously, hits Enter, and celebrates as the screen turns green.">
 </p>
+
+You describe an idea to an AI coding agent such as Claude Code. The agent writes it as a
+short scene in TypeScript, looks at still images of its own frames to check the acting,
+fixes what is off, and renders an MP4. You never have to touch the code, though you can.
+
+> [!NOTE] charade is not on npm yet. The commands below work once the first release is
+> out.
 
 ## Examples
 
@@ -20,8 +29,8 @@ Short 2D animations where stick figures act out an idea — written as code by A
 three ways to move a rock. Bare hands get nowhere, a lever shifts it a little, a cart
 takes it away.
 
-This is the whole scene, [`docs/media/rock.ts`](docs/media/rock.ts), written with the
-built-in vocabulary alone:
+<details>
+<summary>The whole scene, <code>docs/media/rock.ts</code>, written with the built-in vocabulary alone</summary>
 
 ```ts
 import { scene } from "charade";
@@ -115,372 +124,116 @@ npx charade check rock.ts
 # => 0 errors, 3 warnings
 ```
 
-`npx charade catalog` lists the installed vocabulary, and `--images` draws a sample of
-each item. A few of them:
+</details>
 
-<table>
-  <tr>
-    <td><img src="docs/media/catalog/action.push.png" alt="push: leans on a rock and heaves" width="260"></td>
-    <td><img src="docs/media/catalog/action.carry.png" alt="carry: picks a box up and walks off with it" width="260"></td>
-    <td><img src="docs/media/catalog/action.throw.png" alt="throw: winds up and throws a ball overhand" width="260"></td>
-  </tr>
-  <tr>
-    <td><img src="docs/media/catalog/action.sitDown.png" alt="sitDown: sits down on a box" width="260"></td>
-    <td><img src="docs/media/catalog/prop.lever.png" alt="lever: a beam on a fulcrum" width="260"></td>
-    <td><img src="docs/media/catalog/backdrop.hill.png" alt="hill: a grassy hill with a tree" width="260"></td>
-  </tr>
-</table>
+## What you need
+
+- **Node.js** — Requires Node.js 24 or newer. Check with `node --version`.
+- **ffmpeg** on your `PATH`, only to write the MP4. Everything else works without it.
+- **An AI coding agent** that reads [Agent Skills](https://agentskills.io), such as
+  Claude Code. Optional: you can also write scenes yourself.
+
+Text in a scene, Japanese included, is drawn with a system font (macOS: Hiragino Sans;
+Windows: Yu Gothic; Linux: Noto Sans CJK), or with a font file the scene names.
 
 ## Install
 
+**1. ffmpeg**, if `ffmpeg -version` does not already work:
+
 ```sh
-pnpm add charade
+brew install ffmpeg            # macOS (Homebrew)
+sudo apt install ffmpeg        # Debian, Ubuntu
+winget install Gyan.FFmpeg     # Windows
 ```
 
-Requires Node.js 24 or newer. The package ships ESM only. CommonJS consumers need a
-Node.js version with unflagged `require(esm)` support (20.19+, 22.12+, or 24+).
-
-A scene needs no install at all: `npx charade render scene.ts` works in an empty folder,
-and the scene's `import "charade"` resolves to the command itself. `render` calls the
-`ffmpeg` on your `PATH`; the other commands do not need it.
-
-## Agent Skills
-
-An agent writes scenes through two skills kept in this repository's `skills/` directory:
-[making a scene](skills/charade-scene/SKILL.md) and
-[adding vocabulary](skills/charade-vocabulary/SKILL.md). Install them from the
-repository, not from npm:
+**2. The Agent Skills**, so your agent knows how to make a scene. They install from this
+repository, not from npm; the command asks which agents to install them for:
 
 ```sh
 npx skills add tomada1114/charade
 ```
 
-## Writing a scene
+This adds two skills: [`charade-scene`](skills/charade-scene/SKILL.md) makes a clip from
+an idea, and [`charade-vocabulary`](skills/charade-vocabulary/SKILL.md) adds an action,
+prop or backdrop of your own.
 
-A scene file calls `scene` and exports the result. `build` runs once and records what
-each actor does and when; nothing is drawn while it runs.
+**3. charade itself** needs no install. `npx charade` fetches it, and a scene's
+`import "charade"` resolves to the command, so an empty folder is enough. To pin a
+version or get editor completion in a project, add it as a dependency:
 
-```ts
-import { scene } from "charade";
-
-export default scene({ rows: 2 }, (stage) => {
-  const hero = stage.row(0).actor({ name: "hero" });
-  const friend = stage.row(1).actor({ name: "friend" });
-
-  // Calls without `at` play one after the other.
-  hero.pose({ hipR: 1.4, kneeR: 1.5, spine: 0.3 }, { duration: 0.6 });
-  const wave = hero.reach("handR", { x: 0.25, y: 0.95 }, { duration: 0.4 });
-  hero.wait(0.5);
-
-  // `at` is absolute scene time; every call returns its span in seconds.
-  friend.pose({ neck: 0.3 }, { at: wave.start, anticipation: 0.1 });
-
-  // Depth 3: motion as a function of time, on the joints it names only.
-  friend.drive((t) => ({ spine: Math.sin(t * 3) * 0.1 }), {
-    at: wave.end,
-    duration: 1,
-    mode: "add",
-  });
-});
+```sh
+pnpm add -D charade
 ```
 
-- Time is in seconds, angles are radians, and points are in a row's own units: the
-  origin on the ground at the row's centre, `y` up, a standing figure 1 unit tall.
-- `pose` moves the channels it names and holds them; `reach` puts a hand or a foot on a
-  point; `drive` runs channels as a function of time and `cycle` repeats keyed values,
-  which stays data; `wait` moves the actor's cursor on. When two calls overlap, the one
-  recorded later wins for the channels it names, blended in over `blend` seconds (0.2 by
-  default).
-- `stage.row(i)` names a row, 0 at the top; on a one-row scene the stage is the row.
-  `stage.sync()` moves every actor's cursor to the latest end. `row.draw` records a free
-  drawing on a `ShapeContext`.
-- `row.label(text)` shows free-standing text, to the end of the scene unless it has a
-  `duration`; `actor.say(text)` shows a speech bubble above the actor's head for a
-  reading time and occupies the actor like a `wait`. Sizes and positions are in row
-  units. Japanese and other non-Latin text is drawn in the first installed font of a
-  per-system list (macOS: Hiragino Sans; Windows: Yu Gothic; Linux: Noto Sans CJK), or
-  in the font file the scene names with its `font` option, relative to the scene file.
-  No font is bundled; without one, the text is drawn in a fallback font and `check` says
-  so (`ERR_ENV_FONT_MISSING`). `check` also warns about text below 12 px at the output
-  size (`ERR_CHECK_TEXT_TOO_SMALL`) and text that leaves its row
-  (`ERR_CHECK_OFF_FRAME`).
+The package is ESM only.
 
-```ts
-import { scene } from "charade";
+## Quick start
 
-export default scene({ rows: 2 }, (stage) => {
-  stage.row(0).label("Before", { at: 0 });
-  stage.row(1).label("After", { x: -1, align: "left" });
+### With an agent
 
-  const hero = stage.row(0).actor();
-  const hello = hero.say("こんにちは！");
-  hero.say("Shall we go for a walk?", { at: hello.end, width: 1.5 });
-});
-```
+Open Claude Code (or another agent) in an empty folder and ask for a clip:
 
-- The result is frozen data: `kind: "charade.scene"`, the `timeline`, and the `findings`
-  recorded while the scene ran. An unknown name or a bad value is a finding with a `fix`
-  line, and the scene goes on with a placeholder, so one run reports every mistake.
+> Make a short charade clip: a stick figure in an office thinks hard, gets an idea and
+> cheers.
 
-## API
+The `charade-scene` skill takes it from there. The agent reads the installed vocabulary
+with `npx charade catalog`, writes a scene file such as `idea.ts`, runs
+`npx charade check`, looks at contact sheets of its frames and fixes what reads wrong,
+then runs `npx charade render` and tells you where `idea.mp4` is.
 
-All public symbols are named exports from the package root. Deep imports are private and
-blocked by the package export map.
+Asking well:
 
-- `CharadeError` is the base of every error charade throws. Branch on its stable `code`,
-  never on `message`.
+- Describe actions and feelings, not dialogue: the picture carries the point.
+- For a contrast or a before-and-after, ask for up to four rows: "three rows, three ways
+  to move a rock".
+- Ask for changes in plain words: "make the cheer bigger", "slower at the start".
 
-```ts
-import { CharadeError } from "charade";
+### By hand
 
-function reasonOf(error: unknown): string {
-  return error instanceof CharadeError ? error.code : "unknown";
-}
-
-console.log(reasonOf(new Error("not ours")));
-// => "unknown"
-```
-
-- `UnknownFlagError` (`ERR_CLI_UNKNOWN_FLAG`) is thrown for a flag a command does not
-  have; its `path` names the flag, never the value passed with it.
-- `AsyncBuildError` (`ERR_SCENE_ASYNC_BUILD`) is thrown when a scene's `build` returns a
-  promise, `UnknownRowError` (`ERR_SCENE_UNKNOWN_ROW`) when `stage.row(i)` names a row
-  the scene does not have (its `rows` is the row count), and `SceneClosedError`
-  (`ERR_SCENE_CLOSED`) when a handle is used after `scene()` returned.
-- `Finding`, `Severity` and `SourceLocation` describe one problem found in a scene as
-  plain data: an `ERR_<AREA>_<FAILURE>` `code`, an `error` or `warning` severity, what
-  is wrong, how to fix it, and where it applies.
-- `FindingCollector` records findings up to `FINDING_CAP` (20), keeping the first ones,
-  except that a warning gives way to an error: at the cap, a later error takes the place
-  of the last warning kept, so a run with an error never passes.
-- `exitCodeFor` maps findings to an `ExitCode` (0 clean, 1 failing findings, with
-  `strict` making warnings fail; `COULD_NOT_RUN` is 2), and `checkReport` builds the
-  `CheckReport` document `{ version, ok, findings, summary }`.
-
-```ts
-import { checkReport, exitCodeFor, type Finding } from "charade";
-
-const findings: Finding[] = [
-  {
-    code: "ERR_CHECK_OFF_FRAME",
-    severity: "warning",
-    message: "hero leaves the frame",
-    fix: "Ignore it if the exit is meant",
-  },
-];
-console.log(exitCodeFor(findings), exitCodeFor(findings, { strict: true }));
-// => 0 1
-console.log(checkReport(findings).summary);
-// => { errors: 0, warnings: 1, truncated: false }
-```
-
-- `DrawingContext` is the drawing context the engine draws a frame on: the standard
-  Canvas 2D members whose arguments and results are numbers, strings or this package's
-  own `Gradient` and `TextMeasurement`. `ShapeContext` is the same without `reset` and
-  the text members, and is what a depth 4 drawing callback receives: a drawing shares
-  the frame's context, so it cannot clear what was drawn before it. Both are
-  receive-only: you are handed one, never implement it.
-
-```ts
-import type { ShapeContext } from "charade";
-
-function drawBall(ctx: ShapeContext): void {
-  const shade = ctx.createRadialGradient(0, 0.1, 0, 0, 0.1, 0.1);
-  shade.addColorStop(0, "#ffd166");
-  shade.addColorStop(1, "#e4572e");
-  ctx.beginPath();
-  ctx.arc(0, 0.1, 0.1, 0, Math.PI * 2);
-  ctx.fillStyle = shade;
-  ctx.fill();
-}
-```
-
-- `svgPath(ctx, d, options)` adds the shape in an SVG path's `d` string to the current
-  path with ordinary path calls, so a shape drawn in an SVG editor can be a prop. SVG's
-  `y` points down and the row's points up, so the shape is flipped; `scale` is row units
-  per SVG unit and `origin` is the SVG point placed on the prop's ground point. Path
-  data that does not parse throws `InvalidPathDataError`
-  (`ERR_SCENE_INVALID_PATH_DATA`), whose `offset` says where.
-
-```ts
-import { defineProp, svgPath } from "charade";
-
-// A leaf 100 units tall in the editor, its stem at (50, 100).
-const LEAF = "M50 100 C0 60 20 10 50 0 C80 10 100 60 50 100 Z";
-
-export const leafProp = defineProp({
-  name: "leaf",
-  description: "A leaf standing on its stem.",
-  params: {},
-  draw(ctx) {
-    ctx.beginPath();
-    svgPath(ctx, LEAF, { scale: 0.004, origin: { x: 50, y: 100 } });
-    ctx.fillStyle = "#6a994e";
-    ctx.fill();
-  },
-});
-```
-
-- `drawText(ctx, text, options)` draws text in a depth 4 drawing. A `ShapeContext` has
-  no text members, since its `y` points up and raw text would come out upside down;
-  `drawText` draws it the right way up, in the current fill style and the scene's font,
-  centred on `x`, `y`, and returns the block's `width` and `height` so a shape can be
-  fitted around it. `size` is the font size and `width` the width lines wrap at, both in
-  row units.
-
-```ts
-import { defineProp, drawText } from "charade";
-
-export const signProp = defineProp({
-  name: "sign",
-  description: "A board on a post, with a word on it.",
-  params: {
-    word: { type: "text", default: "止まれ", doc: "What the sign says." },
-  } as const,
-  draw(ctx, { word }) {
-    ctx.strokeRect(-0.35, 0.5, 0.7, 0.3);
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(0, 0.5);
-    ctx.stroke();
-    drawText(ctx, word, { y: 0.65, size: 0.12 });
-  },
-});
-```
-
-- `defineAction`, `defineExpression`, `defineProp`, `defineBackdrop` and `defineEffect`
-  make a vocabulary item from a name, a description, parameters written as plain data
-  `as const`, and a `build` or `draw` method. Nothing is registered: pass the definition
-  to `a.do`, `a.express`, `row.prop`, `row.backdrop` or `row.effect`, which also take a
-  built-in by name (`builtinActions` and its siblings list them). A parameter without a
-  `default` is required, and its type is derived from the specification. A malformed
-  definition throws `InvalidDefinitionError`, `ReservedParameterError` (a parameter
-  named `at`, `duration`, `mood`, `blend` or `mode`, or an effect's named `on`) or
-  `InvalidDefaultError`; a bad value in a scene is a finding.
-
-```ts
-import { type ActionDefinition, defineAction, scene } from "charade";
-
-const waveParams = {
-  speed: { type: "number", default: 1, min: 0.5, max: 2, unit: "x", doc: "How fast." },
-} as const;
-
-const waveAction: ActionDefinition<typeof waveParams> = defineAction({
-  name: "wave",
-  description: "Raises the near hand and waves it.",
-  params: waveParams,
-  build(clip, { speed }) {
-    clip.pose({ shoulderR: 2.6, elbowR: 0.4 }, { duration: 0.4 / speed });
-    clip.pose({ elbowR: 1.2 }, { duration: 0.3 / speed });
-    clip.pose({ elbowR: 0.4 }, { duration: 0.3 / speed });
-  },
-});
-
-export default scene((stage) => {
-  stage.actor().do(waveAction, { speed: 1.5 });
-});
-```
-
-- The built-in actions are `stand`, `walk`, `run`, `cheer`, `point`, `think`, `sitDown`,
-  `throw`, `slump`, `pickUp`, `push` and `carry`, with the expressions `neutral`,
-  `happy`, `dejected`, `angry`, `surprised` and `focused`, and the props `ball`, `box`,
-  `hoop`, `rock`, `lever`, `cart`, `ladder`, `desk`, `laptop` and `lightbulb`. A
-  built-in is named by a string, and its parameters are typed by that name. `mood` puts
-  an expression on the face for the length of an action, and an action lists the moods
-  that also change its body. `throw` takes the prop it throws: the ball rides the near
-  hand until the mark `release`, then flies a parabola. `pickUp`, `push` and `carry`
-  take the prop they move the same way: `pickUp` leaves it in the hands, `push` slides
-  it `distance` along the ground (0 strains and gets nowhere; `by: "lever"` bears down
-  on a lever), and `carry` walks off with it in the arms or, `by: "cart"`, on a cart the
-  scene moves over the times the returned marks give. `stand` breathes and blinks to the
-  end of the scene without lengthening it. An open-ended `stand` lasts until a later
-  call takes its joints, which then keep the pose that call leaves: a figure that sat
-  down stays seated. Call `stand` again to idle again. A `stand` with a `duration` is a
-  call like any other: one started inside it is an override, so
-  `do("stand", { duration: 5 })` then `do("sitDown", { at: 0.5 })` stands back up.
-  `walk` and `run` take the actor `distance` along the ground from `from` and leave it
-  there. A prop has `place`, `hold` (it rides a hand or a foot) and `move` (a straight
-  or arced path), which is how your own action moves one. A placed prop draws behind the
-  actor; `place(point, { layer: "front" })` puts it in front, as for a desk the figure
-  sits behind.
-- The built-in backdrops are `plain`, `court`, `office`, `hill` and `night`:
-  `row.backdrop("night")` draws behind that row only, and each paints its whole row at
-  every canvas shape and row count. A drawing function's last argument is a
-  `DrawMoment`: the scene time, `t` (seconds since the item began to show, which an
-  open-ended item has too), the segment's progress, a seeded random source, and `view`,
-  the row's visible area in the units the function draws in (`left`, `right`, `bottom`,
-  `top`). A row is always 2.5 units high, but its width follows the canvas and the row
-  count, so a backdrop of your own reads its edges from `view` instead of assuming them.
-
-```ts
-import { defineBackdrop, scene } from "charade";
-
-const duskBackdrop = defineBackdrop({
-  name: "dusk",
-  description: "An orange sky over dark ground, across the whole row.",
-  draw(ctx, _params, { view }) {
-    const width = view.right - view.left;
-    ctx.fillStyle = "#f6c79a";
-    ctx.fillRect(view.left, 0, width, view.top);
-    ctx.fillStyle = "#6b5a4e";
-    ctx.fillRect(view.left, view.bottom, width, -view.bottom);
-  },
-});
-
-export default scene({ rows: 2 }, (stage) => {
-  stage.row(0).backdrop("office");
-  stage.row(0).actor().do("sitDown");
-  stage.row(1).backdrop(duskBackdrop);
-  stage.row(1).actor().do("slump");
-});
-```
-
-- The built-in effects are `sweat`, `impact`, `speedLines` and `sparkle`: accents drawn
-  in front of the actor. `row.effect(name, { on })` says where, and `on` is the one
-  option it takes beside `at`, `duration` and the effect's own parameters: an actor (the
-  centre of its head), `{ actor, part, offset }` for its `head`, `pelvis`, `handL`,
-  `handR`, `footL` or `footR`, or a point `{ x, y }` of the row. An effect on an actor
-  follows that part every frame; without `on` it sits on the row's origin. Its scatter
-  comes from the scene's `seed`.
+Save this as `idea.ts`:
 
 ```ts
 import { scene } from "charade";
 
 export default scene((stage) => {
-  const hero = stage.actor();
-  const ball = stage.prop("ball");
-  const thrown = hero.do("throw", { ball, bounce: false });
-  // The default throw lands at (1, 0), sqrt(8 × 0.3 / 12) s after the release.
-  stage.effect("impact", {
-    on: { x: 1, y: 0.06 },
-    at: thrown.marks.release + Math.sqrt(0.2),
-    duration: 0.4,
-  });
-  const slump = hero.do("slump", { mood: "dejected" });
-  stage.effect("sweat", { on: hero, at: slump.start, duration: slump.duration });
+  stage.backdrop("office");
+  const hero = stage.actor({ name: "hero" });
+  hero.do("think");
+  const idea = hero.do("cheer", { mood: "happy" });
+  stage.effect("sparkle", { on: hero, at: idea.start, duration: idea.duration });
 });
 ```
 
-```ts
-import { scene } from "charade";
+Then check it, look at it, and render it:
 
-export default scene({ rows: 2 }, (stage) => {
-  const top = stage.row(0);
-  top.prop("box").place({ x: -0.24, y: 0 });
-  const sitter = top.actor();
-  sitter.do("sitDown", { mood: "dejected" });
-  sitter.do("slump");
-
-  const bottom = stage.row(1);
-  const ball = bottom.prop("ball");
-  const thrower = bottom.actor();
-  const thrown = thrower.do("throw", { ball, to: { x: 2, y: 0 }, mood: "focused" });
-  thrower.express("neutral", { at: thrown.marks.release });
-});
+```sh
+npx charade check idea.ts    # problems, each with how to fix it
+npx charade sheet idea.ts    # idea.sheet.png: frames across the scene
+npx charade render idea.ts   # idea.mp4
 ```
 
-See the generated TypeDoc documentation from `pnpm docs:build` for the full API
-reference.
+`npx charade catalog` lists every built-in action, expression, prop, backdrop and effect
+with its parameters. The [reference](docs/reference.md) explains how a scene is written.
+
+## Commands
+
+| Command                                 | Does                                                     | Needs ffmpeg |
+| --------------------------------------- | -------------------------------------------------------- | ------------ |
+| `npx charade render <scene.ts>`         | writes an MP4 (H.264, yuv420p) next to the scene         | yes          |
+| `npx charade check <scene.ts>`          | reports problems, each with how to fix it                | no           |
+| `npx charade sheet <scene.ts>`          | writes a contact sheet PNG of frames across the scene    | no           |
+| `npx charade frame <scene.ts> --at 1.5` | writes one frame as a PNG (`--at` takes `1.5s` or `45f`) | no           |
+| `npx charade catalog [name]`            | lists the vocabulary; `--images` draws a sample of each  | no           |
+
+`npx charade <command> --help` lists a command's options, and every command takes
+`--json`. Exit codes: 0 success, 1 error findings, 2 could not run.
+
+## Learn more
+
+- [Reference](docs/reference.md) — writing a scene by hand, your own vocabulary, and the
+  full API.
+- [`charade-scene` skill](skills/charade-scene/SKILL.md) — the loop an agent follows.
+- [Requirements](docs/product/requirements.md) — what charade is and is not, and why.
 
 ## Development
 
