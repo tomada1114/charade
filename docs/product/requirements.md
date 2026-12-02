@@ -251,8 +251,8 @@ Four ways for an agent to see what it made, since it cannot watch a video:
   self-made.
 - **Errors:** every problem an agent can cause says what is wrong, where, and how to fix
   it. `code` is the contract.
-- **Language:** everything committed is in English. Scenes may contain text in any
-  language.
+- **Language:** everything committed is in English, except `README.ja.md`, a Japanese
+  translation of the README's usage sections. Scenes may contain text in any language.
 
 ## 5. First thing to prove
 
