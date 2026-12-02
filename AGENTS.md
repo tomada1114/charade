@@ -78,16 +78,16 @@ selected floor. The override is only for that compatibility check. Never relax
 Run the narrowest check that can fail, then the gate. Reaching for `pnpm check` on every
 edit is slow enough that it stops being run at all.
 
-| What you changed                         | The narrowest check that can fail                                                 |
-| ---------------------------------------- | --------------------------------------------------------------------------------- |
-| A module under `src/`                    | `pnpm exec vitest run tests/<module>.test.ts`                                     |
-| Anything reachable from `src/index.ts`   | `pnpm check` — only `package:smoke` sees the published `.d.ts` as a consumer does |
-| A test                                   | `pnpm exec vitest run tests/<name>.test.ts`                                       |
-| A script under `scripts/`                | `pnpm exec vitest run tests/<script>.test.ts`                                     |
-| TSDoc comments                           | `pnpm docs:build`                                                                 |
-| A skill, rule, or agent under `.claude/` | `pnpm exec vitest run tests/skills-frontmatter.test.ts`, then `pnpm fix`          |
-| `package.json`, `pnpm-workspace.yaml`    | `pnpm install`, then `pnpm check`                                                 |
-| Markdown                                 | `pnpm fix`                                                                        |
+| What you changed                       | The narrowest check that can fail                                                 |
+| -------------------------------------- | --------------------------------------------------------------------------------- |
+| A module under `src/`                  | `pnpm exec vitest run tests/<module>.test.ts`                                     |
+| Anything reachable from `src/index.ts` | `pnpm check` — only `package:smoke` sees the published `.d.ts` as a consumer does |
+| A test                                 | `pnpm exec vitest run tests/<name>.test.ts`                                       |
+| A script under `scripts/`              | `pnpm exec vitest run tests/<script>.test.ts`                                     |
+| TSDoc comments                         | `pnpm docs:build`                                                                 |
+| Anything under `.claude/` or `skills/` | `pnpm exec vitest run tests/skills-frontmatter.test.ts`, then `pnpm fix`          |
+| `package.json`, `pnpm-workspace.yaml`  | `pnpm install`, then `pnpm check`                                                 |
+| Markdown                               | `pnpm fix`                                                                        |
 
 ## Architecture
 
@@ -112,17 +112,23 @@ layer and the CLI may import any pure layer.
 | timeline   | the data a scene yields, its JSON form, the seeded random source    | pure code only             |
 | rig        | joints, limits, inverse kinematics, pose interpolation              | pure code only             |
 | draw       | frame `n` as drawing calls, and this package's drawing interface    | pure code only             |
-| check      | findings, the recording context, check-image layout                 | pure code only             |
+| check      | findings, the recording context, check-image layout, the catalog    | pure code only             |
 | vocabulary | built-in actions, expressions, props, backdrops, effects, the index | only what the root exports |
 | export     | scene loading, skia-canvas, ffmpeg, files                           | Node builtins and skia     |
 | cli        | argument parsing and exit codes                                     | the export layer           |
 
+The catalog listing — the items read from their definitions, the rig, and the text an
+agent reads — is built in the check layer (`src/check/catalog.ts`): it is plain data
+over the pure layers, like a state description, so a browser page can show it later.
+Only loading a definitions module and writing the sample images are the export layer's.
+
 Pure code imports no `node:` module and no skia-canvas, and reads no clock and no
 unseeded random number, so that a browser page can bundle it later without a change to
 the published contract. Only the export layer and the CLI are Node-only, and neither is
-reachable from the root entry. The boundary is a lint rule by directory in
-`eslint.config.mjs`; what that rule cannot see, such as a dynamic `import()`, holds as
-this instruction.
+reachable from the root entry. The boundary is a lint rule in `eslint.config.mjs` over
+every module under `src/` except `src/export/` and the CLI, so a root module and
+`src/internal/` are pure too; what that rule cannot see, such as a dynamic `import()`,
+holds as this instruction.
 
 These facts hold for every change, because no config can check whether a change was
 meant:

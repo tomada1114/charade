@@ -12,12 +12,14 @@ const fixtures = "tests/fixtures/**";
 // functions directly, and agents.test.ts only reads the committed tier files.
 const automationTests = [
   "tests/bootstrap.test.ts",
+  "tests/catalog.test.ts",
   "tests/check-attw.test.ts",
   "tests/check-release-status.test.ts",
   "tests/check-staged.test.ts",
   "tests/ci-sync.test.ts",
   "tests/clean.test.ts",
   "tests/docs.test.ts",
+  "tests/frame-command.test.ts",
   "tests/git-env.test.ts",
   "tests/labels.test.ts",
   "tests/loader.test.ts",
@@ -25,6 +27,8 @@ const automationTests = [
   "tests/package-smoke.test.ts",
   "tests/package.test.ts",
   "tests/raster.test.ts",
+  "tests/render-smoke.test.ts",
+  "tests/render.test.ts",
   "tests/skills-frontmatter.test.ts",
   "tests/smoke-package.test.ts",
   "tests/sync-labels.test.ts",
@@ -32,6 +36,8 @@ const automationTests = [
   "tests/tooling-ignores.test.ts",
   "tests/verify-bootstrap.test.ts",
   "tests/verify-package.test.ts",
+  "tests/vocabulary-imports.test.ts",
+  "tests/vocabulary-index.test.ts",
   "tests/workflows.test.ts",
 ];
 

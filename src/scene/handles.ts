@@ -1,7 +1,7 @@
 import type { ShapeContext } from "../draw/context.js";
 import type { Point } from "../rig/kinematics.js";
 import type { ChannelName, EffectorName } from "../rig/rig.js";
-import type { BlendMode, Moment } from "../timeline/segments.js";
+import type { BlendMode, DrawMoment, Moment, TextAlign } from "../timeline/segments.js";
 import type {
   BuiltinName,
   BuiltinActions,
@@ -83,12 +83,13 @@ export type MotionFunction = (t: number, moment: Moment) => PoseChannels;
  * A free drawing at depth 4: draws one frame on `ctx`, in row units with `y` up.
  *
  * @remarks
- * `t` is seconds since the drawing's segment began. Like a {@link MotionFunction} it
- * must be a pure function of its arguments.
+ * `t` is seconds since the drawing's segment began, and `moment.view` is the row's
+ * visible area. Like a {@link MotionFunction} it must be a pure function of its
+ * arguments.
  *
  * @public
  */
-export type DrawFunction = (ctx: ShapeContext, t: number, moment: Moment) => void;
+export type DrawFunction = (ctx: ShapeContext, t: number, moment: DrawMoment) => void;
 
 /**
  * Options of `actor.pose`.
@@ -157,6 +158,40 @@ export interface DriveOptions {
 }
 
 /**
+ * One key of `actor.cycle`: the values channels have at a moment of every pass.
+ *
+ * @public
+ */
+export interface CycleKey {
+  /** When in a pass the key falls, in seconds: 0 or more and less than the period. */
+  readonly at: number;
+  /** The values at that moment. A channel is eased between the keys that name it. */
+  readonly channels: PoseChannels;
+}
+
+/**
+ * Options of `actor.cycle`.
+ *
+ * @public
+ */
+export interface CycleOptions {
+  /** How long one pass through the keys takes, in seconds; the last key leads back to the first. */
+  readonly period: number;
+  /** Absolute scene time to start at, in seconds. Defaults to the actor's cursor. */
+  readonly at?: number;
+  /**
+   * How long the cycle repeats, in seconds. Without it the call is open-ended: it
+   * runs to the end of the scene, does not extend it, and leaves the actor without a
+   * cursor, so later calls on that actor need `at`.
+   */
+  readonly duration?: number;
+  /** Seconds the motion takes to blend in, and out when it ends. Defaults to 0.2. */
+  readonly blend?: number;
+  /** `replace` (the default) takes over the named channels; `add` adds to them. */
+  readonly mode?: BlendMode;
+}
+
+/**
  * Options of `row.draw`.
  *
  * @public
@@ -168,6 +203,55 @@ export interface DrawOptions {
   readonly duration?: number;
   /** A name for the drawing, used in its id and its random source. Defaults to `draw`. */
   readonly name?: string;
+}
+
+/**
+ * Options of `row.label`.
+ *
+ * @public
+ */
+export interface LabelOptions {
+  /** Absolute scene time the label appears at, in seconds. Defaults to 0. */
+  readonly at?: number;
+  /**
+   * How long the label is shown, in seconds. Without it the label is open-ended: it
+   * stays to the end of the scene and does not make the scene longer.
+   */
+  readonly duration?: number;
+  /** Where the label's alignment point is along `x`, in row units. Defaults to 0. */
+  readonly x?: number;
+  /**
+   * Where the middle of the label is along `y`, in row units. Defaults to 2, near
+   * the top of the row.
+   */
+  readonly y?: number;
+  /** The font size, in row units; a standing figure is 1 tall. Defaults to 0.16. */
+  readonly size?: number;
+  /** Which part of the label `x` names. Defaults to `center`. */
+  readonly align?: TextAlign;
+  /** The width lines wrap at, in row units. Without it only `\n` breaks a line. */
+  readonly width?: number;
+  /** A name for the label, used in its id. Defaults to `label`. */
+  readonly name?: string;
+}
+
+/**
+ * Options of `actor.say`.
+ *
+ * @public
+ */
+export interface SayOptions {
+  /** Absolute scene time to start at, in seconds. Defaults to the actor's cursor. */
+  readonly at?: number;
+  /**
+   * How long the bubble is shown and the call occupies the actor, in seconds.
+   * Defaults to a reading time: 1 second and 0.08 more for each character.
+   */
+  readonly duration?: number;
+  /** The font size, in row units; a standing figure is 1 tall. Defaults to 0.16. */
+  readonly size?: number;
+  /** The width the text wraps at, in row units. Defaults to 12 times `size`. */
+  readonly width?: number;
 }
 
 /**
@@ -227,12 +311,34 @@ export interface Actor {
   drive(motion: MotionFunction, options?: DriveOptions): Span;
 
   /**
+   * Repeat keyed values for as long as the call lasts: breathing, a sway, a blink.
+   * It is data, where `drive` is a function, so a scene that uses it still
+   * serialises in full.
+   *
+   * @param keys - The values at moments of one pass, in any order.
+   * @param options - The period, timing and blending.
+   * @returns When the call plays.
+   */
+  cycle(keys: readonly CycleKey[], options: CycleOptions): Span;
+
+  /**
    * Hold still: move the cursor on by `seconds`.
    *
    * @param seconds - How long to wait.
    * @returns When the wait plays.
    */
   wait(seconds: number): Span;
+
+  /**
+   * Say something: a speech bubble above the actor's head, which follows the head
+   * while it is shown. The call occupies the actor as a `wait` does, so the next
+   * call follows it; pass `at` to speak while doing something else.
+   *
+   * @param text - What is said; `\n` starts a new line.
+   * @param options - Timing, the font size and the wrapping width.
+   * @returns When the bubble is shown.
+   */
+  say(text: string, options?: SayOptions): Span;
 
   /**
    * Do an action, given as its definition.
@@ -301,10 +407,10 @@ export interface ActionOptions {
    */
   readonly duration?: number;
   /**
-   * The expression the face shows while the action plays. An action lists the moods
-   * that also change its body.
+   * The expression the face shows while the action plays, or, on the face channels it
+   * names, until a `replace` `express` that starts during the action. An action lists
+   * the moods that also change its body.
    */
-  // eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- no names until the generated index fills the map
   readonly mood?: BuiltinName<BuiltinExpressions> | ExpressionDefinition;
   /** The blend of the action's calls that do not set their own, in seconds. */
   readonly blend?: number;
@@ -329,8 +435,8 @@ export interface ExpressOptions {
 }
 
 /**
- * Options of `row.prop`, `row.backdrop` and `row.effect`, in the same bag as the
- * item's parameters.
+ * Options of `row.prop` and `row.backdrop`, in the same bag as the item's parameters;
+ * `row.effect` takes them too, as part of {@link EffectOptions}.
  *
  * @public
  */
@@ -339,6 +445,45 @@ export interface ItemOptions {
   readonly at?: number;
   /** How long the item is shown, in seconds. Without it, to the end of the scene. */
   readonly duration?: number;
+}
+
+/**
+ * A part of an actor an effect can be on: the centre of the head, the pelvis, a hand,
+ * or a foot (its ankle point).
+ *
+ * @public
+ */
+export type AnchorPart = "head" | "pelvis" | "handL" | "handR" | "footL" | "footR";
+
+/**
+ * A part of an actor as the place of an effect.
+ *
+ * @public
+ */
+export interface EffectAnchor {
+  /** The actor, of the effect's own row. */
+  readonly actor: Actor;
+  /** Which part of the actor the effect's origin follows. Defaults to `"head"`. */
+  readonly part?: AnchorPart;
+  /**
+   * The origin's offset from the part, in row units; `x` is the way the actor
+   * faces. Defaults to none.
+   */
+  readonly offset?: Point;
+}
+
+/**
+ * Options of `row.effect`, in the same bag as the effect's parameters.
+ *
+ * @public
+ */
+export interface EffectOptions extends ItemOptions {
+  /**
+   * Where the effect's origin is: a point of the row, an actor of the row (the centre
+   * of its head, followed every frame), or a part of that actor with an offset.
+   * Defaults to the row's origin.
+   */
+  readonly on?: Point | Actor | EffectAnchor;
 }
 
 /**
@@ -352,13 +497,60 @@ export interface PlaceOptions {
    * `build`, time 0 is the action's start.
    */
   readonly at?: number;
+  /**
+   * Which side of the row's actor the prop draws on while it stands on this
+   * placement: `"front"` for a desk the figure sits behind. Defaults to `"behind"`.
+   */
+  readonly layer?: "behind" | "front";
+}
+
+/**
+ * Options of `prop.hold`.
+ *
+ * @public
+ */
+export interface HoldOptions {
+  /**
+   * Scene time the prop is taken at, in seconds. Defaults to 0; inside an action's
+   * `build`, time 0 is the action's start.
+   */
+  readonly at?: number;
+  /**
+   * Where the prop's ground point sits from the hand or foot, in row units with `x`
+   * the way the holder faces: `{ x: 0, y: -0.05 }` lowers a small ball into the palm.
+   * Defaults to none, the ground point on the effector.
+   */
+  readonly offset?: Point;
+}
+
+/**
+ * Options of `prop.move`.
+ *
+ * @public
+ */
+export interface MoveOptions {
+  /**
+   * Scene time the prop sets off at, in seconds. Defaults to 0; inside an action's
+   * `build`, time 0 is the action's start.
+   */
+  readonly at?: number;
+  /** How long the prop takes to arrive, in seconds. Defaults to 0.5. */
+  readonly duration?: number;
+  /**
+   * How far the path rises above the straight line at its middle, in row units: a
+   * thrown thing's parabola. Negative sags below it. Defaults to 0, a straight line.
+   */
+  readonly arc?: number;
 }
 
 /**
  * A prop in a row. An action that moves it takes the handle as a parameter.
  *
  * @remarks
- * The prop stands with its ground point on the row's origin until it is placed.
+ * The prop stands with its ground point on the row's origin until it is placed,
+ * held or moved; the call that started last says where it is. It draws behind the
+ * row's actor, and in front of it while it moves, is in a near (`R`) hand or foot, or
+ * stands where `place` put it with `layer: "front"`.
  * You are handed a prop by `row.prop()`; you never implement this interface.
  *
  * @public
@@ -371,10 +563,32 @@ export interface Prop {
    * Put the prop's ground point on `point`, from `at` on, until it is placed again.
    *
    * @param point - Where the ground point goes, in row units.
-   * @param options - When.
+   * @param options - When, and whether it draws behind or in front of the actor.
    * @returns When the placement holds; it is open-ended.
    */
   place(point: Point, options?: PlaceOptions): Span;
+
+  /**
+   * Put the prop's ground point on a hand or a foot of the row's actor, from `at`
+   * on: it rides the effector until it is placed, held or moved again. Inside an
+   * action's `build` the holder is the actor doing the action.
+   *
+   * @param effector - Which hand or foot carries the prop.
+   * @param options - When.
+   * @returns When the hold lasts; it is open-ended.
+   */
+  hold(effector: EffectorName, options?: HoldOptions): Span;
+
+  /**
+   * Send the prop from where it is at `at` to `to`, along a closed-form path: a
+   * straight line at constant speed, lifted at its middle by `arc`. It stays on `to`
+   * afterwards.
+   *
+   * @param to - Where the ground point arrives, in row units.
+   * @param options - When, for how long, and how high the path arcs.
+   * @returns When the prop is on its way.
+   */
+  move(to: Point, options?: MoveOptions): Span;
 }
 
 /**
@@ -426,6 +640,15 @@ export interface Clip<Marks extends string = string> {
   drive(motion: MotionFunction, options?: DriveOptions): Span;
 
   /**
+   * As `actor.cycle`, in the action's time.
+   *
+   * @param keys - The values at moments of one pass, in any order.
+   * @param options - The period, timing and blending.
+   * @returns When the call plays, in the action's time.
+   */
+  cycle(keys: readonly CycleKey[], options: CycleOptions): Span;
+
+  /**
    * As `actor.wait`.
    *
    * @param seconds - How long to wait.
@@ -472,6 +695,15 @@ export interface Row {
    * @returns When the drawing is shown.
    */
   draw(draw: DrawFunction, options?: DrawOptions): Span;
+
+  /**
+   * Show free-standing text in the row, drawn in front of everything else in it.
+   *
+   * @param text - The text; `\n` starts a new line.
+   * @param options - When it is shown, where, its size, alignment and name.
+   * @returns When the label is shown.
+   */
+  label(text: string, options?: LabelOptions): Span;
 
   /**
    * Put a prop in the row, given as its definition.
@@ -527,24 +759,24 @@ export interface Row {
    * Show an effect in the row, given as its definition.
    *
    * @param effect - The effect's definition.
-   * @param options - The effect's parameters, and when it is shown.
+   * @param options - The effect's parameters, when it is shown, and what it is on.
    * @returns When the effect is shown.
    */
   effect<P extends ParamSpec>(
     effect: EffectDefinition<P>,
-    ...options: ItemArgs<P, ItemOptions>
+    ...options: ItemArgs<P, EffectOptions>
   ): Span;
   /**
    * Show a built-in effect in the row, given by name.
    *
    * @param name - The built-in effect's name.
-   * @param options - The effect's parameters, and when it is shown.
+   * @param options - The effect's parameters, when it is shown, and what it is on.
    * @returns When the effect is shown.
    */
   effect<N extends BuiltinName<BuiltinEffects>>(
     name: N,
     ...options: BuiltinEffects[N] extends EffectDefinition<infer P>
-      ? ItemArgs<P, ItemOptions>
+      ? ItemArgs<P, EffectOptions>
       : never
   ): Span;
 }

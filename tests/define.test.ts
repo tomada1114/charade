@@ -15,10 +15,12 @@ import {
   ReservedParameterError,
   type Scene,
   scene,
+  SceneClosedError,
   type Stage,
 } from "../src/index.js";
 import type { Vocabulary } from "../src/scene/builtins.js";
 import { buildScene } from "../src/scene/scene.js";
+import { serializeTimeline } from "../src/timeline/json.js";
 
 const noop = (): void => undefined;
 
@@ -332,6 +334,23 @@ describe("defineAction", () => {
         draw: noop,
       });
     expect(define).toThrow(InvalidDefinitionError);
+  });
+
+  it("keeps on from an effect's parameters, and from no other kind's", () => {
+    const params = { on: { type: "boolean", default: true, doc: "d" } } as const;
+    const define = (): unknown =>
+      defineEffect({ name: "x", description: "", params, draw: noop });
+    expect(define).toThrow(ReservedParameterError);
+    expect(define).toThrow(
+      expect.objectContaining({
+        code: "ERR_DEFINE_RESERVED_PARAMETER",
+        kind: "effect",
+        path: "params.on",
+      }),
+    );
+    expect(
+      defineProp({ name: "lamp", description: "", params, draw: noop }).params,
+    ).toEqual(params);
   });
 
   it("rejects a drawn item without draw", () => {
@@ -899,11 +918,11 @@ describe("a.do with a name", () => {
     expect(segments(built)[0]).toMatchObject({ data: { kind: "wait" } });
   });
 
-  it("says there are no built-in actions yet when none exist", () => {
-    const built = scene({ duration: 1 }, (stage) => {
-      loose(stage.actor())["do"]?.("sitDown");
+  it("says a kind has no built-in yet while its map is empty", () => {
+    const built = withNames((stage) => {
+      loose(stage)["effect"]?.("sweat");
     });
-    const finding = only(built, "ERR_SCENE_UNKNOWN_ACTION");
+    const finding = only(built, "ERR_SCENE_UNKNOWN_EFFECT");
     expect(finding.nearest).toEqual([]);
   });
 
@@ -1117,6 +1136,158 @@ describe("row.prop, row.backdrop and row.effect", () => {
     expect(built.timeline.rows[1]?.tracks).toHaveLength(3);
   });
 
+  describe("an effect's on", () => {
+    function effectData(built: Scene, row = 0): unknown {
+      return built.timeline.rows[row]?.tracks.find((track) => track.kind === "effect")
+        ?.segments[0]?.data;
+    }
+
+    it("records no place for an effect that is given none", () => {
+      const built = scene({ duration: 1 }, (stage) => {
+        stage.effect(sweatEffect);
+      });
+      expect(effectData(built)).toEqual({
+        kind: "effect",
+        name: "sweat",
+        definition: sweatEffect,
+        params: {},
+        on: null,
+      });
+    });
+
+    it("records a point, an actor as its head, and a part with its offset", () => {
+      const built = scene({ duration: 1, rows: 3 }, (stage) => {
+        stage.row(0).effect(sweatEffect, { on: { x: 0.5, y: -0 } });
+        const hero = stage.row(1).actor({ name: "hero" });
+        stage.row(1).effect(sweatEffect, { on: hero });
+        const other = stage.row(2).actor();
+        stage.row(2).effect(sweatEffect, {
+          on: { actor: other, part: "footL", offset: { x: 0.1, y: 0.2 } },
+        });
+      });
+      expect(built.findings).toEqual([]);
+      expect(effectData(built, 0)).toMatchObject({ on: { x: 0.5, y: 0 } });
+      expect(effectData(built, 1)).toMatchObject({
+        on: {
+          actor: { name: "hero", occurrence: 0 },
+          part: "head",
+          offset: { x: 0, y: 0 },
+        },
+      });
+      expect(effectData(built, 2)).toMatchObject({
+        on: {
+          actor: { name: "actor", occurrence: 0 },
+          part: "footL",
+          offset: { x: 0.1, y: 0.2 },
+        },
+      });
+    });
+
+    it("serialises a place as data", () => {
+      const built = scene({ duration: 1 }, (stage) => {
+        stage.effect(sweatEffect, { on: { actor: stage.actor(), part: "handR" } });
+      });
+      expect(serializeTimeline(built.timeline)).toContain(
+        '"on":{"actor":{"name":"actor","occurrence":0},"offset":{"x":0,"y":0},"part":"handR"}',
+      );
+    });
+
+    it.each([
+      ["a number", 3],
+      ["null", null],
+      ["a point of strings", { x: "0", y: "1" }],
+      ["an actor that is not a handle", { actor: { id: "row0/actor/actor/0" } }],
+    ])("reports %s and uses the row's origin", (_label, on) => {
+      const built = scene({ duration: 1 }, (stage) => {
+        stage.actor();
+        loose(stage)["effect"]?.(sweatEffect, { on });
+      });
+      expect(only(built, "ERR_SCENE_INVALID_VALUE")).toMatchObject({
+        row: 0,
+        target: "row0/effect/sweat/0",
+      });
+      expect(effectData(built)).toMatchObject({ on: null });
+    });
+
+    it.each([
+      ["an infinite y", { x: 0, y: Infinity }],
+      ["a NaN x", { x: Number.NaN, y: 1 }],
+    ])(
+      "reports a point with %s as out of range and uses the row's origin",
+      (_label, on) => {
+        const built = scene({ duration: 1 }, (stage) => {
+          stage.actor();
+          loose(stage)["effect"]?.(sweatEffect, { on });
+        });
+        expect(only(built, "ERR_SCENE_OUT_OF_RANGE")).toMatchObject({
+          row: 0,
+          target: "row0/effect/sweat/0",
+        });
+        expect(effectData(built)).toMatchObject({ on: null });
+      },
+    );
+
+    it("reports an actor of another row and uses the row's origin", () => {
+      const built = scene({ duration: 1, rows: 2 }, (stage) => {
+        const above = stage.row(0).actor();
+        stage.row(1).effect(sweatEffect, { on: above });
+        stage.row(1).effect(sweatEffect, { on: { actor: above, part: "handR" } });
+      });
+      expect(codes(built)).toEqual(["ERR_SCENE_NO_ACTOR", "ERR_SCENE_NO_ACTOR"]);
+      expect(effectData(built, 1)).toMatchObject({ on: null });
+    });
+
+    it("reports a part that is not one, nearest head, and uses the head", () => {
+      const built = scene({ duration: 1 }, (stage) => {
+        loose(stage)["effect"]?.(sweatEffect, {
+          on: { actor: stage.actor(), part: "hexd" },
+        });
+      });
+      expect(only(built, "ERR_SCENE_INVALID_VALUE").nearest).toEqual(["head"]);
+      expect(effectData(built)).toMatchObject({ on: { part: "head" } });
+    });
+
+    it("reports a part that is not a string without a nearest name", () => {
+      const built = scene({ duration: 1 }, (stage) => {
+        loose(stage)["effect"]?.(sweatEffect, {
+          on: { actor: stage.actor(), part: 1 },
+        });
+      });
+      expect(only(built, "ERR_SCENE_INVALID_VALUE").nearest).toEqual([]);
+    });
+
+    it("reports an offset that is not a point and uses none", () => {
+      const built = scene({ duration: 1 }, (stage) => {
+        loose(stage)["effect"]?.(sweatEffect, {
+          on: { actor: stage.actor(), offset: { x: NaN, y: 0 } },
+        });
+      });
+      expect(codes(built)).toEqual(["ERR_SCENE_OUT_OF_RANGE"]);
+      expect(effectData(built)).toMatchObject({ on: { offset: { x: 0, y: 0 } } });
+    });
+
+    it("reports a key of on that is none of actor, part and offset", () => {
+      const built = scene({ duration: 1 }, (stage) => {
+        loose(stage)["effect"]?.(sweatEffect, {
+          on: { actor: stage.actor(), parts: "head" },
+        });
+      });
+      expect(only(built, "ERR_SCENE_UNKNOWN_OPTION").nearest).toEqual(["part"]);
+    });
+
+    it("is not an option of a prop or a backdrop", () => {
+      const built = scene({ duration: 1 }, (stage) => {
+        loose(stage)["prop"]?.(ballProp, { radius: 0.1, on: { x: 0, y: 0 } });
+        loose(stage)["backdrop"]?.(plainBackdrop, { on: { x: 0, y: 0 } });
+      });
+      expect(codes(built)).toEqual([
+        "ERR_SCENE_UNKNOWN_OPTION",
+        "ERR_SCENE_UNKNOWN_OPTION",
+      ]);
+      expect(segments(built, "prop")[0]).not.toHaveProperty("data.on");
+    });
+  });
+
   it.each([
     ["prop", "bal", "ERR_SCENE_UNKNOWN_PROP"],
     ["backdrop", "plane", "ERR_SCENE_UNKNOWN_BACKDROP"],
@@ -1176,9 +1347,42 @@ describe("prop.place and prop parameters", () => {
       ball.place({ x: 2, y: 0 });
     });
     expect(segments(built, "prop").slice(1)).toEqual([
-      { start: 1_000_000, end: null, data: { kind: "place", x: 1, y: 0 } },
-      { start: 0, end: null, data: { kind: "place", x: 2, y: 0 } },
+      {
+        start: 1_000_000,
+        end: null,
+        data: { kind: "place", x: 1, y: 0, layer: "behind" },
+      },
+      { start: 0, end: null, data: { kind: "place", x: 2, y: 0, layer: "behind" } },
     ]);
+  });
+
+  it.each([
+    ["front", "front"],
+    ["behind", "behind"],
+    [undefined, "behind"],
+  ])("records a placement's layer %s as %s", (layer, recorded) => {
+    const built = scene({ duration: 1 }, (stage) => {
+      loose(stage.prop(ballProp))["place"]?.({ x: 1, y: 0 }, { layer });
+    });
+    expect(built.findings).toEqual([]);
+    expect(segments(built, "prop")[1]).toMatchObject({ data: { layer: recorded } });
+  });
+
+  it.each([
+    ["frnt", ["front"]],
+    ["FRONT", ["front"]],
+    ["top", []],
+    [1, []],
+    [null, []],
+  ])("reports the layer %s and places the prop behind", (layer, nearest) => {
+    const built = scene({ duration: 1 }, (stage) => {
+      loose(stage.prop(ballProp))["place"]?.({ x: 1, y: 0 }, { layer });
+    });
+    expect(codes(built)).toEqual(["ERR_SCENE_INVALID_VALUE"]);
+    expect(built.findings[0]?.nearest).toEqual(nearest);
+    expect(segments(built, "prop")[1]).toMatchObject({
+      data: { kind: "place", x: 1, y: 0, layer: "behind" },
+    });
   });
 
   it("lets an action move a prop it is given, in the action's time", () => {
@@ -1192,7 +1396,7 @@ describe("prop.place and prop parameters", () => {
     expect(segments(built, "prop")[1]).toEqual({
       start: 2_500_000,
       end: null,
-      data: { kind: "place", x: 0.5, y: 0 },
+      data: { kind: "place", x: 0.5, y: 0, layer: "behind" },
     });
   });
 
@@ -1216,6 +1420,200 @@ describe("prop.place and prop parameters", () => {
       loose(stage.prop(ballProp))["place"]?.(...args);
     });
     expect(codes(built)).toEqual([code]);
+  });
+});
+
+describe("prop.hold and prop.move", () => {
+  const tossParams = { thing: { type: "prop", doc: "What is tossed." } } as const;
+  const tossAction: ActionDefinition<typeof tossParams> = defineAction({
+    name: "toss",
+    description: "",
+    params: tossParams,
+    build(clip: Clip, { thing }) {
+      clip.wait(1);
+      thing.hold("handL", { offset: { x: 0, y: -0.05 } });
+      thing.move({ x: 1, y: 0 }, { at: 0.5, duration: 0.25, arc: 0.2 });
+    },
+  });
+
+  it("records a hold by the row's actor, open-ended", () => {
+    const built = scene({ duration: 2 }, (stage) => {
+      const ball = stage.prop(ballProp);
+      stage.actor({ name: "hero" });
+      expect(ball.hold("handR", { at: 1 })).toMatchObject({ start: 1, end: Infinity });
+    });
+    expect(built.findings).toEqual([]);
+    expect(segments(built, "prop").slice(1)).toEqual([
+      {
+        start: 1_000_000,
+        end: null,
+        data: {
+          kind: "hold",
+          effector: "handR",
+          actor: { name: "hero", occurrence: 0 },
+          offset: { x: 0, y: 0 },
+        },
+      },
+    ]);
+  });
+
+  it("records a move with its arc, half a second long unless told otherwise", () => {
+    const built = scene((stage) => {
+      const ball = stage.prop(ballProp);
+      expect(ball.move({ x: 1, y: -0 })).toMatchObject({ start: 0, end: 0.5 });
+      ball.move({ x: 2, y: 0.5 }, { at: 1, duration: 2, arc: -0 });
+    });
+    expect(built.findings).toEqual([]);
+    expect(segments(built, "prop").slice(1)).toEqual([
+      { start: 0, end: 500_000, data: { kind: "move", x: 1, y: 0, arc: 0 } },
+      {
+        start: 1_000_000,
+        end: 3_000_000,
+        data: { kind: "move", x: 2, y: 0.5, arc: 0 },
+      },
+    ]);
+  });
+
+  it("counts a move towards the scene's length", () => {
+    const built = scene((stage) => {
+      stage.prop(ballProp).move({ x: 1, y: 0 }, { at: 1, duration: 1 });
+      expect(stage.sync()).toBe(2);
+    });
+    expect(codes(built)).toEqual([]);
+  });
+
+  it("lets an action hold and move a prop, in its own time and by its own actor", () => {
+    const built = scene({ rows: 1 }, (stage) => {
+      const ball = stage.prop(ballProp);
+      stage.actor({ name: "first" });
+      const hero = stage.actor({ name: "second" });
+      hero.wait(2);
+      hero.do(tossAction, { thing: ball });
+    });
+    expect(codes(built)).toEqual(["ERR_SCENE_ROW_HAS_ACTOR"]);
+    expect(segments(built, "prop").slice(1)).toEqual([
+      {
+        start: 2_000_000,
+        end: null,
+        data: {
+          kind: "hold",
+          effector: "handL",
+          actor: { name: "second", occurrence: 0 },
+          offset: { x: 0, y: -0.05 },
+        },
+      },
+      {
+        start: 2_500_000,
+        end: 2_750_000,
+        data: { kind: "move", x: 1, y: 0, arc: 0.2 },
+      },
+    ]);
+  });
+
+  it("reports a hold in a row without an actor, and does not record it", () => {
+    const built = scene({ duration: 1 }, (stage) => {
+      stage.prop(ballProp).hold("handR");
+    });
+    const finding = only(built, "ERR_SCENE_NO_ACTOR");
+    expect(finding).toMatchObject({
+      severity: "error",
+      row: 0,
+      target: "row0/prop/ball/0",
+    });
+    expect(segments(built, "prop")).toHaveLength(1);
+  });
+
+  it("reports a hold inside an action by an actor of another row, and does not record it", () => {
+    const built = scene({ duration: 2, rows: 2 }, (stage) => {
+      const ball = stage.row(1).prop(ballProp);
+      stage.row(1).actor();
+      stage.row(0).actor().do(tossAction, { thing: ball });
+    });
+    expect(only(built, "ERR_SCENE_NO_ACTOR")).toMatchObject({
+      row: 1,
+      target: "row1/prop/ball/0",
+    });
+    const kinds = built.timeline.rows[1]?.tracks
+      .find((track) => track.kind === "prop")
+      ?.segments.map(({ data }) => (data as { kind: string }).kind);
+    expect(kinds).toEqual(["prop", "move"]);
+  });
+
+  it("reports both a bad offset and a bad effector in one hold", () => {
+    const built = scene({ duration: 1 }, (stage) => {
+      stage.actor();
+      loose(stage.prop(ballProp))["hold"]?.("handr", { offset: { x: 1 } });
+    });
+    expect(codes(built)).toEqual([
+      "ERR_SCENE_OUT_OF_RANGE",
+      "ERR_SCENE_UNKNOWN_EFFECTOR",
+    ]);
+    expect(segments(built, "prop")).toHaveLength(1);
+  });
+
+  it("reports a hold by something that is not a hand or a foot, with the nearest", () => {
+    const built = scene({ duration: 1 }, (stage) => {
+      stage.actor();
+      loose(stage.prop(ballProp))["hold"]?.("handr");
+      loose(stage.prop(ballProp))["hold"]?.(3);
+    });
+    expect(codes(built)).toEqual([
+      "ERR_SCENE_UNKNOWN_EFFECTOR",
+      "ERR_SCENE_UNKNOWN_EFFECTOR",
+    ]);
+    expect(built.findings[0]?.nearest).toEqual(["handR", "handL"]);
+    expect(built.findings[1]?.nearest).toEqual([]);
+    expect(segments(built, "prop")).toHaveLength(1);
+  });
+
+  it.each([
+    ["hold", ["handR", { offset: { x: 1 } }], "ERR_SCENE_OUT_OF_RANGE"],
+    ["hold", ["handR", { at: -1 }], "ERR_SCENE_OUT_OF_RANGE"],
+    ["hold", ["handR", { when: 1 }], "ERR_SCENE_UNKNOWN_OPTION"],
+    ["move", [{ x: Number.NaN, y: 0 }], "ERR_SCENE_OUT_OF_RANGE"],
+    ["move", [{ x: 1, y: 0 }, { arc: Infinity }], "ERR_SCENE_OUT_OF_RANGE"],
+    ["move", [{ x: 1, y: 0 }, { arc: "high" }], "ERR_SCENE_OUT_OF_RANGE"],
+    ["move", [{ x: 1, y: 0 }, { duration: -1 }], "ERR_SCENE_OUT_OF_RANGE"],
+    ["move", [{ x: 1, y: 0 }, { height: 1 }], "ERR_SCENE_UNKNOWN_OPTION"],
+  ])("reports a %s given %j", (call, args, code) => {
+    const built = scene({ duration: 1 }, (stage) => {
+      stage.actor();
+      loose(stage.prop(ballProp))[call]?.(...args);
+    });
+    expect(codes(built)).toEqual([code]);
+  });
+
+  it("does not record a hold with a bad offset or a move with a bad point", () => {
+    const built = scene({ duration: 1 }, (stage) => {
+      stage.actor();
+      const ball = loose(stage.prop(ballProp));
+      ball["hold"]?.("handR", { offset: "low" });
+      ball["move"]?.("there");
+    });
+    expect(segments(built, "prop")).toHaveLength(1);
+  });
+
+  it("uses a straight line and the default length for a move's bad options", () => {
+    const built = scene({ duration: 1 }, (stage) => {
+      loose(stage.prop(ballProp))["move"]?.(
+        { x: 1, y: 0 },
+        { arc: "high", duration: -1 },
+      );
+    });
+    expect(segments(built, "prop")[1]).toEqual({
+      start: 0,
+      end: 500_000,
+      data: { kind: "move", x: 1, y: 0, arc: 0 },
+    });
+  });
+
+  it("throws once the scene has returned", () => {
+    let kept: Prop | undefined;
+    scene({ duration: 1 }, (stage) => {
+      kept = stage.prop(ballProp);
+    });
+    expect(() => kept?.hold("handR")).toThrow(SceneClosedError);
+    expect(() => kept?.move({ x: 1, y: 0 })).toThrow(SceneClosedError);
   });
 });
 

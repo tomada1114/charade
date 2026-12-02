@@ -1,8 +1,10 @@
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { CharadeError } from "../errors.js";
+import { ITEM_KINDS } from "../check/catalog.js";
+import { CharadeError, type ItemKind } from "../errors.js";
+import type { Definition } from "../scene/define.js";
 import type { Scene } from "../scene/scene.js";
 import {
   installResolveHook,
@@ -136,13 +138,46 @@ export class NotASceneError extends SceneLoadError {
   }
 }
 
+/** A definitions module exports no definition. */
+export class NoDefinitionsError extends SceneLoadError {
+  readonly code = "ERR_LOAD_NO_DEFINITIONS" as const;
+  readonly fix =
+    "Export each item the file defines: export const waveAction = defineAction({ ... }).";
+
+  constructor() {
+    super("The file exports no charade definition.");
+  }
+}
+
+/** A definitions module exports two items of one kind under one name. */
+export class DuplicateDefinitionError extends SceneLoadError {
+  readonly code = "ERR_LOAD_DUPLICATE_DEFINITION" as const;
+  readonly fix: string;
+
+  /** The kind both items have. */
+  readonly kind: ItemKind;
+  /** The name both items have. */
+  readonly item: string;
+
+  constructor(kind: ItemKind, item: string) {
+    super(`The file exports two definitions of ${kind} ${item}.`);
+    this.kind = kind;
+    this.item = item;
+    this.fix = `Give one of them another name: a name is unique within a kind.`;
+  }
+}
+
 /** Any other failure while the scene file loaded or ran; the original error is the `cause`. */
 export class SceneFailedError extends SceneLoadError {
   readonly code = "ERR_LOAD_FAILED" as const;
-  readonly fix = "Fix what the message names, then run the command again.";
+  readonly fix: string;
 
-  constructor(cause: unknown) {
+  constructor(
+    cause: unknown,
+    fix = "Fix what the message names, then run the command again.",
+  ) {
     super(`The scene could not be loaded: ${describe(cause)}`, { cause });
+    this.fix = fix;
   }
 }
 
@@ -214,12 +249,82 @@ export function packageNameOf(specifier: string): string {
   return (specifier.startsWith("@") ? parts.slice(0, 2) : parts.slice(0, 1)).join("/");
 }
 
+/** Why Node reads a file as CommonJS. */
+export interface CommonJSScope {
+  /** The file Node reads as CommonJS. */
+  readonly file: string;
+  /** The `package.json` whose `"type": "commonjs"` decides it; undefined for a `.cts` or `.cjs` file. */
+  readonly packageJson: string | undefined;
+}
+
+function readText(file: string): string | undefined {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Why Node reads `file` as CommonJS, or undefined when it reads it as an ES module or
+ * detects its syntax: a `.cts` or `.cjs` extension, or a `.ts` or `.js` file whose
+ * nearest `package.json` sets `"type": "commonjs"`, which is what `npm init -y` writes
+ * from npm 11. A typeless `package.json` is not one: Node reparses a file with `import`
+ * as an ES module.
+ */
+export function commonJSScope(
+  file: string,
+  read: (file: string) => string | undefined = readText,
+): CommonJSScope | undefined {
+  const extension = path.extname(file);
+  if (extension === ".cts" || extension === ".cjs") {
+    return { file, packageJson: undefined };
+  }
+  if (extension !== ".ts" && extension !== ".js") {
+    return undefined;
+  }
+  // Node's lookup for the package scope stops at a node_modules folder, as this does.
+  for (
+    let folder = path.dirname(file);
+    path.basename(folder) !== "node_modules";
+    folder = path.dirname(folder)
+  ) {
+    const packageJson = path.join(folder, "package.json");
+    const text = read(packageJson);
+    if (text !== undefined) {
+      return packageType(text) === "commonjs" ? { file, packageJson } : undefined;
+    }
+    if (path.dirname(folder) === folder) {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+function packageType(text: string): string | undefined {
+  try {
+    return stringProperty(JSON.parse(text), "type");
+  } catch {
+    return undefined;
+  }
+}
+
+function commonJSFix({ file, packageJson }: CommonJSScope): string {
+  const extension = path.extname(file);
+  const renamed = `${path.basename(file, extension)}.mts`;
+  return packageJson === undefined
+    ? `Node always reads a ${extension} file as CommonJS, where import and export are errors: name the file ${renamed}.`
+    : `Node reads ${path.basename(file)} as CommonJS because ${packageJson} sets "type": "commonjs": set "type": "module" in that package.json, or name the file ${renamed} and each .ts helper it imports .mts as well.`;
+}
+
 /** What {@link classifyLoadError} needs beyond the error itself. */
 export interface ClassifyContext {
   /** The resolutions the hook saw fail. */
   readonly failures: readonly ResolveFailure[];
   /** Whether a file exists. */
   readonly exists: (file: string) => boolean;
+  /** Why Node reads the scene file as CommonJS, asked only for a codeless `SyntaxError`. */
+  readonly commonJS?: () => CommonJSScope | undefined;
 }
 
 /**
@@ -260,9 +365,15 @@ export function classifyLoadError(
       const missing =
         error instanceof SyntaxError ? MISSING_EXPORT.exec(error.message) : null;
       const name = missing?.[1];
-      return name === undefined
+      if (name !== undefined) {
+        return new MissingExportError(name, error);
+      }
+      // Node gives "Cannot use import statement outside a module" no code either, so the
+      // format is worked out from the scene file instead of read from the message.
+      const scope = error instanceof SyntaxError ? context.commonJS?.() : undefined;
+      return scope === undefined
         ? new SceneFailedError(error)
-        : new MissingExportError(name, error);
+        : new SceneFailedError(error, commonJSFix(scope));
     }
     default:
       return new SceneFailedError(error);
@@ -289,6 +400,57 @@ function isScene(value: unknown): value is Scene {
   );
 }
 
+/** Whether `value` has the shape `define…` returns: frozen, with a kind and its method. */
+function isDefinition(value: unknown): value is Definition {
+  if (typeof value !== "object" || value === null || !Object.isFrozen(value)) {
+    return false;
+  }
+  const bag = value as Readonly<Record<string, unknown>>;
+  const kind = ITEM_KINDS.find((known) => known === bag["kind"]);
+  const method = kind === "action" || kind === "expression" ? "build" : "draw";
+  return (
+    kind !== undefined &&
+    typeof bag["name"] === "string" &&
+    typeof bag["description"] === "string" &&
+    typeof bag["params"] === "object" &&
+    bag["params"] !== null &&
+    typeof bag[method] === "function"
+  );
+}
+
+/**
+ * The definitions a module exports: every export, named or default, whose value is
+ * what a `define…` function returned, by kind and then in export order. Other exports
+ * are passed over, and a value exported twice counts once.
+ *
+ * @throws NoDefinitionsError when there is none, and DuplicateDefinitionError when
+ * two of them share a kind and a name.
+ */
+export function definitionsFrom(module: unknown): Definition[] {
+  const found = new Set<Definition>();
+  if (typeof module === "object" && module !== null) {
+    for (const exported of Object.values(module)) {
+      if (isDefinition(exported)) {
+        found.add(exported);
+      }
+    }
+  }
+  if (found.size === 0) {
+    throw new NoDefinitionsError();
+  }
+  const seen = new Set<string>();
+  for (const { kind, name } of found) {
+    const key = `${kind} ${name}`;
+    if (seen.has(key)) {
+      throw new DuplicateDefinitionError(kind, name);
+    }
+    seen.add(key);
+  }
+  return ITEM_KINDS.flatMap((kind) =>
+    [...found].filter((definition) => definition.kind === kind),
+  );
+}
+
 /** How {@link loadScene} reaches Node; each part is replaceable in a test. */
 export interface LoadOptions {
   /** Receives each notice line, without its newline. */
@@ -309,12 +471,8 @@ let installed: InstalledHook | undefined;
 
 const installOnce = (): InstalledHook => (installed ??= installResolveHook());
 
-/**
- * Import a scene file with `charade` mapped to this copy, and return its built scene.
- *
- * @throws A {@link SceneLoadError} for every failure.
- */
-export async function loadScene(file: string, options: LoadOptions): Promise<Scene> {
+/** Import a file with `charade` mapped to this copy, and return its module. */
+async function loadModule(file: string, options: LoadOptions): Promise<unknown> {
   const exists = options.exists ?? isFile;
   const absolute = path.resolve(file);
   if (!exists(absolute)) {
@@ -329,11 +487,35 @@ export async function loadScene(file: string, options: LoadOptions): Promise<Sce
   }
   const hook = (options.install ?? installOnce)();
   const importModule = options.importModule ?? ((url: string) => import(url));
-  let module: unknown;
   try {
-    module = await importModule(pathToFileURL(absolute).href);
+    return await importModule(pathToFileURL(absolute).href);
   } catch (error) {
-    throw classifyLoadError(error, { failures: hook.failures, exists });
+    throw classifyLoadError(error, {
+      failures: hook.failures,
+      exists,
+      commonJS: () => commonJSScope(absolute),
+    });
   }
-  return sceneFrom(module);
+}
+
+/**
+ * Import a scene file with `charade` mapped to this copy, and return its built scene.
+ *
+ * @throws A {@link SceneLoadError} for every failure.
+ */
+export async function loadScene(file: string, options: LoadOptions): Promise<Scene> {
+  return sceneFrom(await loadModule(file, options));
+}
+
+/**
+ * Import a module of definitions as a scene file is imported, and return the
+ * definitions it exports.
+ *
+ * @throws A {@link SceneLoadError} for every failure.
+ */
+export async function loadDefinitions(
+  file: string,
+  options: LoadOptions,
+): Promise<Definition[]> {
+  return definitionsFrom(await loadModule(file, options));
 }

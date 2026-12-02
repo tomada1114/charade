@@ -1,6 +1,8 @@
 import type { Finding, FindingCollector, Severity } from "../check/findings.js";
 import { nearestNames } from "../check/nearest.js";
+import { valueOf, watchReads } from "../check/reads.js";
 import { type ItemKind, SceneClosedError, UnknownRowError } from "../errors.js";
+import { ANCHOR_PART_NAMES, isAnchorPart } from "../rig/kinematics.js";
 import {
   ANGLE_NAMES,
   CHANNEL_NAMES,
@@ -16,9 +18,17 @@ import {
   type BlendMode,
   DEFAULT_BLEND_MICROS,
   type DrawData,
+  type CycleData,
   type DriveData,
+  type HoldData,
   type ItemData,
+  type LabelData,
+  type MoveData,
   type PlaceData,
+  type PoseData,
+  type SayData,
+  TEXT_ALIGNS,
+  type TextAlign,
   isMotion,
 } from "../timeline/segments.js";
 import { randomSource } from "../timeline/random.js";
@@ -41,7 +51,20 @@ export interface StageSettings {
 interface MutableSegment {
   readonly start: Micros;
   readonly end: Micros | null;
-  readonly data: ActorSegmentData | DrawData | ItemData | PlaceData;
+  readonly data:
+    | ActorSegmentData
+    | DrawData
+    | ItemData
+    | PlaceData
+    | HoldData
+    | MoveData
+    | LabelData
+    | SayData;
+}
+
+/** The face pose an action's `mood` recorded. */
+interface MoodSegment extends MutableSegment {
+  readonly data: PoseData;
 }
 
 interface MutableTrack {
@@ -62,6 +85,8 @@ interface ActorState {
   readonly id: string;
   readonly row: number;
   readonly track: MutableTrack;
+  /** The track of the actor's speech bubbles, made at its first `say`. */
+  bubbles?: MutableTrack;
   /** The latest end of a bounded segment on this actor, or a later `sync()`. */
   cursor: Micros;
   /** Whether an open-ended segment was recorded: the actor then has no cursor. */
@@ -69,6 +94,10 @@ interface ActorState {
   /** Whether the missing cursor was reported: once per actor, so it cannot fill the cap. */
   warned: boolean;
   readonly fullBody: { readonly start: Micros; readonly end: Micros | null }[];
+  /** The mood segments on the track, which a later `express` takes channels from. */
+  readonly moods: MoodSegment[];
+  /** Where each `do` still building will put its mood on the track. */
+  readonly moodSlots: { at: number }[];
   /**
    * What a time given as `at` is counted from: 0 for an actor, the action's start for
    * the clip an action's `build` records on.
@@ -109,12 +138,33 @@ const TIMING = ["at", "duration"] as const;
 const POSE_OPTIONS = [...TIMING, "blend", "mode", "anticipation", "followThrough"];
 const REACH_OPTIONS = [...TIMING, "blend", "anticipation", "followThrough"];
 const DRIVE_OPTIONS = [...TIMING, "blend", "mode"];
+const CYCLE_OPTIONS = [...TIMING, "period", "blend", "mode"];
 const DRAW_OPTIONS = [...TIMING, "name"];
 const ACTOR_OPTIONS = ["name"];
 const ACTION_OPTIONS = [...TIMING, "mood", "blend", "mode"];
 const EXPRESS_OPTIONS = [...TIMING, "blend", "mode"];
 const ITEM_OPTIONS: readonly string[] = TIMING;
-const PLACE_OPTIONS = ["at"];
+const EFFECT_OPTIONS = [...TIMING, "on"];
+const ANCHOR_OPTIONS = ["actor", "part", "offset"];
+const PLACE_OPTIONS = ["at", "layer"];
+const PROP_LAYERS = ["behind", "front"] as const;
+const HOLD_OPTIONS = ["at", "offset"];
+const MOVE_OPTIONS = [...TIMING, "arc"];
+const LABEL_OPTIONS = [...TIMING, "x", "y", "size", "align", "width", "name"];
+const SAY_OPTIONS = [...TIMING, "size", "width"];
+
+/** The font size of a label or a bubble when the call does not say, in row units. */
+const DEFAULT_TEXT_SIZE = 0.16;
+/** Where a label sits when it is not placed: centred, near the top of its row. */
+const DEFAULT_LABEL_POINT = { x: 0, y: 2 };
+/** How wide a bubble's text runs before it wraps, in font sizes. */
+const BUBBLE_WRAP = 12;
+/** How long a bubble is shown when the call does not say: 1 s and 0.08 s a character. */
+const SAY_BASE_MICROS: Micros = 1_000_000;
+const SAY_CHARACTER_MICROS: Micros = 80_000;
+
+/** How long a prop's move takes when the call does not say: 0.5 s. */
+const DEFAULT_MOVE_MICROS: Micros = 500_000;
 
 const ITEM_METHODS: Readonly<Record<ItemKind, string>> = {
   action: "do",
@@ -154,6 +204,22 @@ function clamp(
 
 function capitalised(kind: string): string {
   return `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`;
+}
+
+/** `value` as a point with finite `x` and `y`, `-0` stored as `0`, or `undefined`. */
+function finitePoint(
+  value: unknown,
+): { readonly x: number; readonly y: number } | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const { x, y } = value;
+  return typeof x === "number" &&
+    typeof y === "number" &&
+    Number.isFinite(x) &&
+    Number.isFinite(y)
+    ? { x: x + 0, y: y + 0 }
+    : undefined;
 }
 
 /** Whether `value` has the shape `define…` gives a definition of `kind`. */
@@ -198,6 +264,15 @@ function isDrawFunction(value: unknown): value is DrawData["draw"] {
   return typeof value === "function";
 }
 
+function isTextAlign(value: unknown): value is TextAlign {
+  return TEXT_ALIGNS.some((align) => align === value);
+}
+
+/** Whether `value` is text that shows something: a string with a visible character. */
+function isShownText(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "";
+}
+
 function isBlendMode(value: unknown): value is BlendMode {
   return BLEND_MODES.some((mode) => mode === value);
 }
@@ -235,6 +310,8 @@ export class SceneBuilder {
   readonly #vocabulary: Vocabulary;
   /** The prop handles this scene made, and the views an action's `build` is given. */
   readonly #props = new WeakMap<object, PropState>();
+  /** The actor handles this scene made, which an effect's `on` names an actor by. */
+  readonly #actorHandles = new WeakMap<object, ActorState>();
   #latest: Micros = 0;
   #closed = false;
   #rowRequiredReported = false;
@@ -265,6 +342,8 @@ export class SceneBuilder {
       actor: (options?: unknown) => this.#actor(this.#stageRow("actor"), options),
       draw: (draw: unknown, options?: unknown) =>
         this.#draw(this.#stageRow("draw"), draw, options),
+      label: (text: unknown, options?: unknown) =>
+        this.#label(this.#stageRow("label"), text, options),
       prop: (prop: unknown, options?: unknown) =>
         this.#prop(this.#stageRow("prop"), prop, options),
       backdrop: (backdrop: unknown, options?: unknown) =>
@@ -318,7 +397,9 @@ export class SceneBuilder {
   }
 
   /** Row 0 for a call made on the stage itself, which is only right on a one-row scene. */
-  #stageRow(call: "actor" | "draw" | "prop" | "backdrop" | "effect"): RowState {
+  #stageRow(
+    call: "actor" | "draw" | "label" | "prop" | "backdrop" | "effect",
+  ): RowState {
     this.#open();
     if (this.#settings.rows > 1 && !this.#rowRequiredReported) {
       // Once per scene, so a loop of stage calls cannot fill the findings cap.
@@ -344,6 +425,10 @@ export class SceneBuilder {
       draw: (draw: unknown, options?: unknown) => {
         this.#open();
         return this.#draw(row, draw, options);
+      },
+      label: (text: unknown, options?: unknown) => {
+        this.#open();
+        return this.#label(row, text, options);
       },
       prop: (prop: unknown, options?: unknown) => {
         this.#open();
@@ -465,11 +550,13 @@ export class SceneBuilder {
       open: false,
       warned: false,
       fullBody: [],
+      moods: [],
+      moodSlots: [],
       offset: 0,
       defaults: { blend: undefined, mode: undefined },
     };
     this.#actors.push(state);
-    return Object.freeze({
+    const handle: Actor = Object.freeze({
       id,
       pose: (channels: unknown, poseOptions?: unknown) =>
         this.#pose(state, channels, poseOptions),
@@ -477,11 +564,16 @@ export class SceneBuilder {
         this.#reach(state, effector, target, reachOptions),
       drive: (motion: unknown, driveOptions?: unknown) =>
         this.#drive(state, motion, driveOptions),
+      cycle: (keys: unknown, cycleOptions?: unknown) =>
+        this.#cycle(state, keys, cycleOptions),
       wait: (seconds: unknown) => this.#wait(state, seconds),
+      say: (text: unknown, sayOptions?: unknown) => this.#say(state, text, sayOptions),
       do: (action: unknown, doOptions?: unknown) => this.#do(state, action, doOptions),
       express: (expression: unknown, expressOptions?: unknown) =>
         this.#express(state, expression, expressOptions),
     });
+    this.#actorHandles.set(handle, state);
+    return handle;
   }
 
   #draw(row: RowState, draw: unknown, options: unknown): Span {
@@ -507,6 +599,128 @@ export class SceneBuilder {
     });
     this.#latest = Math.max(this.#latest, end ?? 0);
     return spanOf(start, end);
+  }
+
+  /** A number option that must be finite, and above 0 when `positive`; else a finding. */
+  #number(
+    value: unknown,
+    path: string,
+    positive: boolean,
+    where: Where,
+  ): number | undefined {
+    if (value === undefined) {
+      return undefined;
+    }
+    if (
+      typeof value === "number" &&
+      Number.isFinite(value) &&
+      (!positive || value > 0)
+    ) {
+      return value + 0;
+    }
+    const expected = positive ? "a finite number above 0" : "a finite number";
+    this.#report(
+      "ERR_SCENE_OUT_OF_RANGE",
+      `${path} is not ${expected}; its default was used.`,
+      `Give it ${expected} of row units, or leave it out.`,
+      where,
+    );
+    return undefined;
+  }
+
+  /** The text of a `label` or a `say`, or `undefined` with a finding. */
+  #text(value: unknown, call: string, where: Where): string | undefined {
+    if (isShownText(value)) {
+      return value;
+    }
+    this.#report(
+      "ERR_SCENE_INVALID_VALUE",
+      `${call} was not given text to show; no text was recorded.`,
+      "Pass a string with at least one visible character.",
+      where,
+    );
+    return undefined;
+  }
+
+  #label(row: RowState, text: unknown, options: unknown): Span {
+    const where: Where = { row: row.index };
+    const bag = this.#options(options, LABEL_OPTIONS, "label", where);
+    const name = this.#name(bag["name"], "label", "label", where);
+    const start = this.#seconds(bag["at"], "label's options.at", where) ?? 0;
+    const duration = this.#seconds(bag["duration"], "label's options.duration", where);
+    const end = duration === undefined ? null : start + duration;
+    const number = (key: string, positive: boolean): number | undefined =>
+      this.#number(bag[key], `label's options.${key}`, positive, where);
+    const { align = "center" } = bag;
+    if (!isTextAlign(align)) {
+      this.#report(
+        "ERR_SCENE_INVALID_VALUE",
+        "label's options.align is not an alignment; center was used.",
+        `Use one of: ${TEXT_ALIGNS.join(", ")}.`,
+        where,
+        { nearest: typeof align === "string" ? nearestNames(align, TEXT_ALIGNS) : [] },
+      );
+    }
+    const data: LabelData = {
+      kind: "label",
+      text: this.#text(text, "label", where) ?? "",
+      x: number("x", false) ?? DEFAULT_LABEL_POINT.x,
+      y: number("y", false) ?? DEFAULT_LABEL_POINT.y,
+      size: number("size", true) ?? DEFAULT_TEXT_SIZE,
+      align: isTextAlign(align) ? align : "center",
+      width: number("width", true) ?? null,
+    };
+    if (data.text !== "") {
+      this.#track(row, "label", name).segments.push({ start, end, data });
+      this.#latest = Math.max(this.#latest, end ?? 0);
+    }
+    return spanOf(start, end);
+  }
+
+  #say(actor: ActorState, text: unknown, options: unknown): Span {
+    this.#open();
+    const where: Where = { row: actor.row, target: actor.id };
+    const bag = this.#options(options, SAY_OPTIONS, "say", where);
+    const said = this.#text(text, "say", where);
+    const size =
+      this.#number(bag["size"], "say's options.size", true, where) ?? DEFAULT_TEXT_SIZE;
+    const width =
+      this.#number(bag["width"], "say's options.width", true, where) ??
+      BUBBLE_WRAP * size;
+    const duration =
+      this.#seconds(bag["duration"], "say's options.duration", where) ??
+      (said === undefined
+        ? 0
+        : SAY_BASE_MICROS + SAY_CHARACTER_MICROS * Array.from(said).length);
+    const { start, end } = this.#place(actor, "say", bag["at"], duration, where);
+    // The actor holds still while it speaks, as in a wait; the bubble is its own item.
+    actor.track.segments.push({ start, end, data: { kind: "wait" } });
+    const row = this.#rows[actor.row];
+    if (said !== undefined && row !== undefined) {
+      if (actor.bubbles === undefined) {
+        // The bubble shares its speaker's occurrence, so a second actor of the same
+        // name has `bubble/<name>/1` even when the first never speaks.
+        actor.bubbles = {
+          kind: "bubble",
+          name: actor.track.name,
+          occurrence: actor.track.occurrence,
+          segments: [],
+        };
+        row.tracks.push(actor.bubbles);
+      }
+      actor.bubbles.segments.push({
+        start,
+        end,
+        data: {
+          kind: "say",
+          text: said,
+          actor: { name: actor.track.name, occurrence: actor.track.occurrence },
+          size,
+          width,
+        },
+      });
+    }
+    return localSpan(actor, start, end);
   }
 
   /**
@@ -641,8 +855,14 @@ export class SceneBuilder {
     this.#open();
     const where: Where = { row: actor.row, target: actor.id };
     const bag = this.#options(options, POSE_OPTIONS, "pose", where);
+    const values = this.#values(channels, "pose", where);
+    return this.#recordPose(actor, values, bag, "pose", where);
+  }
+
+  /** The finite values of a channel map, with a finding for each entry that is not one. */
+  #values(channels: unknown, call: string, where: Where): Record<string, number> {
     const values: Record<string, number> = {};
-    for (const [name, value] of this.#channels(channels, "pose", where)) {
+    for (const [name, value] of this.#channels(channels, call, where)) {
       if (typeof value === "number" && Number.isFinite(value)) {
         // `+ 0` stores a `-0` as `0`, as the timeline's JSON form does.
         values[name] = value + 0;
@@ -656,7 +876,7 @@ export class SceneBuilder {
         );
       }
     }
-    return this.#recordPose(actor, values, bag, "pose", where);
+    return values;
   }
 
   /** Records a pose of checked `values`, timed by an already checked options `bag`. */
@@ -741,25 +961,22 @@ export class SceneBuilder {
 
   #point(
     target: unknown,
-    call: "reach" | "place",
+    call: "reach" | "place" | "move" | "hold" | "effect",
     where: Where,
   ): { readonly x: number; readonly y: number } | undefined {
-    if (isRecord(target)) {
-      const { x, y } = target;
-      if (
-        typeof x === "number" &&
-        typeof y === "number" &&
-        Number.isFinite(x) &&
-        Number.isFinite(y)
-      ) {
-        return { x: x + 0, y: y + 0 };
-      }
+    const point = finitePoint(target);
+    if (point !== undefined) {
+      return point;
     }
     this.#report(
       "ERR_SCENE_OUT_OF_RANGE",
       call === "reach"
         ? "The target of reach is not a point with finite x and y; the call was recorded as a wait."
-        : "The point given to place is not a point with finite x and y; the prop was not moved.",
+        : call === "hold"
+          ? "hold's options.offset is not a point with finite x and y; the prop was not moved."
+          : call === "effect"
+            ? "The offset of effect's options.on is not a point with finite x and y; no offset was used."
+            : `The point given to ${call} is not a point with finite x and y; the prop was not moved.`,
       "Pass { x, y } in row units: the origin is on the ground at the row's centre, y up.",
       where,
     );
@@ -813,18 +1030,24 @@ export class SceneBuilder {
   ): string[] {
     let first: unknown;
     try {
-      first = motion(0, {
-        time: toSeconds(start),
-        duration: end === null ? Infinity : toSeconds(end - start),
-        progress: 0,
-        random: randomSource({
-          seed: this.#settings.seed,
-          row: actor.row,
-          kind: actor.track.kind,
-          name: actor.track.name,
-          occurrence: actor.track.occurrence,
-        }),
-      });
+      // A clock or random read here is left to the frame check, which meets it again
+      // at every frame and names the track; kept, it would be reported twice.
+      first = valueOf(
+        watchReads(() =>
+          motion(0, {
+            time: toSeconds(start),
+            duration: end === null ? Infinity : toSeconds(end - start),
+            progress: 0,
+            random: randomSource({
+              seed: this.#settings.seed,
+              row: actor.row,
+              kind: actor.track.kind,
+              name: actor.track.name,
+              occurrence: actor.track.occurrence,
+            }),
+          }),
+        ),
+      );
     } catch {
       this.#report(
         "ERR_SCENE_INVALID_VALUE",
@@ -835,6 +1058,58 @@ export class SceneBuilder {
       return [];
     }
     return this.#channels(first, "drive's function", where).map(([name]) => name);
+  }
+
+  #cycle(actor: ActorState, keys: unknown, options: unknown): Span {
+    this.#open();
+    const where: Where = { row: actor.row, target: actor.id };
+    const bag = this.#options(options, CYCLE_OPTIONS, "cycle", where);
+    const duration =
+      this.#seconds(bag["duration"], "cycle's options.duration", where) ?? null;
+    const blend = Math.min(
+      this.#seconds(bag["blend"], "cycle's options.blend", where) ??
+        actor.defaults.blend ??
+        DEFAULT_BLEND_MICROS,
+      duration ?? Infinity,
+    );
+    const mode = this.#mode(bag["mode"], "cycle", where, actor.defaults.mode);
+    const { start, end } = this.#place(actor, "cycle", bag["at"], duration, where);
+    const period = microsOf(bag["period"]);
+    if (period === undefined || period === 0 || !Array.isArray(keys)) {
+      const timed = period !== undefined && period !== 0;
+      this.#report(
+        timed ? "ERR_SCENE_INVALID_VALUE" : "ERR_SCENE_OUT_OF_RANGE",
+        timed
+          ? "cycle was not given a list of keys; the call was recorded as a wait."
+          : "cycle's options.period is not a time above 0; the call was recorded as a wait.",
+        "Pass keys and a period in seconds, such as cycle([{ at: 0, channels: { chest: 0 } }, { at: 1, channels: { chest: -0.05 } }], { period: 3 }).",
+        where,
+      );
+      actor.track.segments.push({ start, end, data: { kind: "wait" } });
+      return localSpan(actor, start, end);
+    }
+    const list: readonly unknown[] = keys;
+    const kept: CycleData["keys"][number][] = [];
+    for (const key of list) {
+      const at = isRecord(key) ? microsOf(key["at"]) : undefined;
+      if (!isRecord(key) || at === undefined || at >= period) {
+        this.#report(
+          "ERR_SCENE_OUT_OF_RANGE",
+          "A key of cycle has no time at within its period; the key was ignored.",
+          "Give every key { at, channels } with at in seconds, 0 or more and less than the period.",
+          where,
+        );
+        continue;
+      }
+      kept.push({ at, channels: this.#values(key["channels"], "cycle", where) });
+    }
+    kept.sort((a, b) => a.at - b.at);
+    actor.track.segments.push({
+      start,
+      end,
+      data: { kind: "cycle", period, keys: kept, mode, blend },
+    });
+    return localSpan(actor, start, end);
   }
 
   #wait(actor: ActorState, seconds: unknown): Span {
@@ -908,6 +1183,7 @@ export class SceneBuilder {
     bag: Readonly<Record<string, unknown>>,
     offset: Micros,
     where: Where,
+    holder?: MutableTrack,
   ): Readonly<Record<string, unknown>> | undefined {
     const resolved: Record<string, unknown> = {};
     let runnable = true;
@@ -930,7 +1206,7 @@ export class SceneBuilder {
             where,
           );
         } else {
-          resolved[key] = this.#propHandle(prop, offset);
+          resolved[key] = this.#propHandle(prop, offset, holder);
         }
         continue;
       }
@@ -1069,7 +1345,83 @@ export class SceneBuilder {
       blend: bag["blend"],
       mode: bag["mode"],
     };
-    return this.#recordPose(actor, values, timing, "express", where);
+    const span = this.#recordPose(actor, values, timing, "express", where);
+    this.#endMoods(actor);
+    return span;
+  }
+
+  /**
+   * Ends each mood the express just recorded starts inside, on the channels the express
+   * names. Left running, the mood is the earlier-recorded call the express fades back
+   * to at its end, and the later end that is held once the action is over.
+   */
+  #endMoods(actor: ActorState): void {
+    const express = actor.track.segments.at(-1);
+    if (express?.data.kind !== "pose" || express.data.mode !== "replace") {
+      return;
+    }
+    const { start } = express;
+    const named = express.data.channels;
+    for (const mood of [...actor.moods]) {
+      if (start < mood.start || (mood.end !== null && start >= mood.end)) {
+        continue;
+      }
+      const channels = Object.entries(mood.data.channels);
+      const taken = channels.filter(([name]) => Object.hasOwn(named, name));
+      if (taken.length === 0) {
+        continue;
+      }
+      const index = actor.track.segments.indexOf(mood);
+      if (start === mood.start) {
+        // Cut at its start, the mood would be held at full from the first frame: a pop.
+        if (taken.length === channels.length) {
+          actor.track.segments.splice(index, 1);
+          actor.moods.splice(actor.moods.indexOf(mood), 1);
+          for (const slot of actor.moodSlots) {
+            if (slot.at > index) {
+              slot.at -= 1;
+            }
+          }
+          continue;
+        }
+      } else {
+        const ended: MoodSegment = {
+          start: mood.start,
+          end: start,
+          data: {
+            ...mood.data,
+            channels: Object.fromEntries(taken),
+            blend: Math.min(mood.data.blend, start - mood.start),
+          },
+        };
+        actor.track.segments[index] = ended;
+        actor.moods[actor.moods.indexOf(mood)] = ended;
+        if (taken.length === channels.length) {
+          continue;
+        }
+      }
+      const kept: MoodSegment = {
+        ...mood,
+        data: {
+          ...mood.data,
+          channels: Object.fromEntries(
+            channels.filter(([name]) => !Object.hasOwn(named, name)),
+          ),
+        },
+      };
+      if (start === mood.start) {
+        actor.track.segments[index] = kept;
+        actor.moods[actor.moods.indexOf(mood)] = kept;
+        continue;
+      }
+      actor.track.segments.splice(index + 1, 0, kept);
+      actor.moods.push(kept);
+      for (const slot of actor.moodSlots) {
+        if (slot.at > index) {
+          slot.at += 1;
+        }
+      }
+    }
   }
 
   /** The name and face values of an action's mood, or `undefined`. */
@@ -1104,7 +1456,9 @@ export class SceneBuilder {
     const mood = this.#mood(bag["mood"], where);
     const start = this.#startOf(actor, "do", bag["at"], where);
     const params =
-      action === undefined ? undefined : this.#resolve(action, bag, start, where);
+      action === undefined
+        ? undefined
+        : this.#resolve(action, bag, start, where, actor.track);
 
     const clipState: ActorState = {
       id: actor.id,
@@ -1115,10 +1469,13 @@ export class SceneBuilder {
       // Shared with the actor, so the missing cursor is still reported once per actor.
       warned: actor.warned,
       fullBody: actor.fullBody,
+      moods: actor.moods,
+      moodSlots: actor.moodSlots,
       offset: start,
       defaults: { blend, mode },
     };
-    const moodAt = actor.track.segments.length;
+    const moodSlot = { at: actor.track.segments.length };
+    actor.moodSlots.push(moodSlot);
     const marks = new Map<string, Micros>();
     if (action !== undefined && params !== undefined) {
       const clip = Object.freeze({
@@ -1131,6 +1488,8 @@ export class SceneBuilder {
           this.#reach(clipState, effector, target, reachOptions),
         drive: (motion: unknown, driveOptions?: unknown) =>
           this.#drive(clipState, motion, driveOptions),
+        cycle: (keys: unknown, cycleOptions?: unknown) =>
+          this.#cycle(clipState, keys, cycleOptions),
         wait: (seconds: unknown) => this.#wait(clipState, seconds),
         mark: (name: unknown, at: unknown) => {
           this.#mark(action, marks, start, name, at, where);
@@ -1152,9 +1511,9 @@ export class SceneBuilder {
       duration === undefined ? clipState.cursor : (end ?? start),
     );
     this.#latest = Math.max(this.#latest, end ?? 0);
+    actor.moodSlots.splice(actor.moodSlots.indexOf(moodSlot), 1);
     if (mood !== undefined) {
-      // Before the action's own calls, so a face the action sets itself wins.
-      actor.track.segments.splice(moodAt, 0, {
+      const segment: MoodSegment = {
         start,
         end,
         data: {
@@ -1168,7 +1527,10 @@ export class SceneBuilder {
           ),
           followThrough: 0,
         },
-      });
+      };
+      // Before the action's own calls, so a face the action sets itself wins.
+      actor.track.segments.splice(moodSlot.at, 0, segment);
+      actor.moods.push(segment);
     }
     if (action === undefined || params === undefined) {
       // A call that cannot run still takes its time, so what follows keeps its place.
@@ -1232,12 +1594,19 @@ export class SceneBuilder {
     return Object.freeze(times);
   }
 
-  /** The handle of a prop; inside an action's `build`, `at` counts from `offset`. */
-  #propHandle(prop: PropState, offset: Micros): Prop {
+  /**
+   * The handle of a prop; inside an action's `build`, `at` counts from `offset` and
+   * `holder` is the track of the actor doing the action.
+   */
+  #propHandle(prop: PropState, offset: Micros, holder?: MutableTrack): Prop {
     const handle: Prop = Object.freeze({
       id: prop.id,
       place: (point: unknown, options?: unknown) =>
         this.#placeProp(prop, point, options, offset),
+      hold: (effector: unknown, options?: unknown) =>
+        this.#holdProp(prop, effector, options, offset, holder),
+      move: (to: unknown, options?: unknown) =>
+        this.#moveProp(prop, to, options, offset),
     });
     this.#props.set(handle, prop);
     return handle;
@@ -1248,15 +1617,119 @@ export class SceneBuilder {
     const where: Where = { row: prop.row, target: prop.id };
     const bag = this.#options(options, PLACE_OPTIONS, "place", where);
     const start = (this.#seconds(bag["at"], "place's options.at", where) ?? 0) + offset;
+    const { layer = "behind" } = bag;
+    const front = layer === "front";
+    if (!front && layer !== "behind") {
+      this.#report(
+        "ERR_SCENE_INVALID_VALUE",
+        "place's options.layer is not a layer; behind was used.",
+        `Use one of: ${PROP_LAYERS.join(", ")}.`,
+        where,
+        { nearest: typeof layer === "string" ? nearestNames(layer, PROP_LAYERS) : [] },
+      );
+    }
     const target = this.#point(point, "place", where);
     if (target !== undefined) {
       prop.track.segments.push({
         start,
         end: null,
-        data: { kind: "place", x: target.x, y: target.y },
+        data: {
+          kind: "place",
+          x: target.x,
+          y: target.y,
+          layer: front ? "front" : "behind",
+        },
       });
     }
     return spanOf(start - offset, null);
+  }
+
+  #holdProp(
+    prop: PropState,
+    effector: unknown,
+    options: unknown,
+    shift: Micros,
+    holder: MutableTrack | undefined,
+  ): Span {
+    this.#open();
+    const where: Where = { row: prop.row, target: prop.id };
+    const bag = this.#options(options, HOLD_OPTIONS, "hold", where);
+    const start = (this.#seconds(bag["at"], "hold's options.at", where) ?? 0) + shift;
+    const actor =
+      holder ?? this.#rows[prop.row]?.tracks.find((track) => track.kind === "actor");
+    const offset =
+      bag["offset"] === undefined
+        ? { x: 0, y: 0 }
+        : this.#point(bag["offset"], "hold", where);
+    if (!isEffectorName(effector)) {
+      const named = typeof effector === "string";
+      this.#report(
+        "ERR_SCENE_UNKNOWN_EFFECTOR",
+        `hold puts a prop in a hand or on a foot, not ${named ? effector : "that"}; the prop was not moved.`,
+        `Use one of: ${EFFECTOR_NAMES.join(", ")}.`,
+        where,
+        { nearest: named ? nearestNames(effector, EFFECTOR_NAMES) : [] },
+      );
+    } else if (actor === undefined) {
+      this.#report(
+        "ERR_SCENE_NO_ACTOR",
+        `hold has no one to hold the prop: row ${String(prop.row)} has no actor yet; the prop was not moved.`,
+        "Create the row's actor with row.actor() before the prop is held.",
+        where,
+      );
+    } else if (!this.#rows[prop.row]?.tracks.includes(actor)) {
+      // A hold names its holder by track key within the prop's row, where another
+      // row's actor would be read as that row's own actor of the same name.
+      this.#report(
+        "ERR_SCENE_NO_ACTOR",
+        `hold has no one to hold the prop: the actor doing the action is not in row ${String(prop.row)}, the prop's row; the prop was not moved.`,
+        "Pass the action a prop of the actor's own row.",
+        where,
+      );
+    } else if (offset !== undefined) {
+      prop.track.segments.push({
+        start,
+        end: null,
+        data: {
+          kind: "hold",
+          effector,
+          actor: { name: actor.name, occurrence: actor.occurrence },
+          offset,
+        },
+      });
+    }
+    return spanOf(start - shift, null);
+  }
+
+  #moveProp(prop: PropState, to: unknown, options: unknown, offset: Micros): Span {
+    this.#open();
+    const where: Where = { row: prop.row, target: prop.id };
+    const bag = this.#options(options, MOVE_OPTIONS, "move", where);
+    const start = (this.#seconds(bag["at"], "move's options.at", where) ?? 0) + offset;
+    const end =
+      start +
+      (this.#seconds(bag["duration"], "move's options.duration", where) ??
+        DEFAULT_MOVE_MICROS);
+    const arc = bag["arc"] ?? 0;
+    const finite = typeof arc === "number" && Number.isFinite(arc);
+    if (!finite) {
+      this.#report(
+        "ERR_SCENE_OUT_OF_RANGE",
+        "move's options.arc is not a finite number; a straight line was used.",
+        "Give arc a finite number of row units, or leave it out.",
+        where,
+      );
+    }
+    const target = this.#point(to, "move", where);
+    if (target !== undefined) {
+      prop.track.segments.push({
+        start,
+        end,
+        data: { kind: "move", x: target.x, y: target.y, arc: finite ? arc + 0 : 0 },
+      });
+      this.#latest = Math.max(this.#latest, end);
+    }
+    return spanOf(start - offset, end - offset);
   }
 
   /** Records a prop, backdrop or effect on `row`: its track, and when it is shown. */
@@ -1270,7 +1743,12 @@ export class SceneBuilder {
     const call = ITEM_METHODS[kind];
     const definition = this.#definition(kind, item, call, where);
     const keys = knownKeys(definition, options);
-    const bag = this.#options(options, [...ITEM_OPTIONS, ...keys], call, where);
+    const bag = this.#options(
+      options,
+      [...(kind === "effect" ? EFFECT_OPTIONS : ITEM_OPTIONS), ...keys],
+      call,
+      where,
+    );
     const start = this.#seconds(bag["at"], `${call}'s options.at`, where) ?? 0;
     const duration = this.#seconds(
       bag["duration"],
@@ -1286,19 +1764,106 @@ export class SceneBuilder {
     const id = `row${String(row.index)}/${kind}/${definition.name}/${String(track.occurrence)}`;
     const params =
       this.#resolve(definition, bag, 0, { row: row.index, target: id }) ?? {};
+    const data: ItemData = {
+      kind,
+      name: definition.name,
+      // A built-in named by a string is found again by its name; nothing to keep.
+      definition: typeof item === "string" ? null : definition,
+      params,
+    };
     track.segments.push({
       start,
       end,
-      data: {
-        kind,
-        name: definition.name,
-        // A built-in named by a string is found again by its name; nothing to keep.
-        definition: typeof item === "string" ? null : definition,
-        params,
-      },
+      data:
+        kind === "effect"
+          ? {
+              ...data,
+              on: this.#anchor(bag["on"], row, { row: row.index, target: id }),
+            }
+          : data,
     });
     this.#latest = Math.max(this.#latest, end ?? 0);
     return { track, span };
+  }
+
+  /** What an effect's `on` records: a point, a part of an actor of `row`, or `null`. */
+  #anchor(
+    on: unknown,
+    row: RowState,
+    where: Where,
+  ): Exclude<ItemData["on"], undefined> {
+    if (on === undefined) {
+      return null;
+    }
+    const given = isRecord(on) ? on : {};
+    const direct = this.#actorHandles.get(given);
+    if (direct === undefined && !Object.hasOwn(given, "actor")) {
+      const point = finitePoint(given);
+      if (point !== undefined) {
+        return point;
+      }
+      if (typeof given["x"] === "number" && typeof given["y"] === "number") {
+        this.#report(
+          "ERR_SCENE_OUT_OF_RANGE",
+          "effect's options.on is a point that is not finite; the row's origin was used.",
+          "Give x and y as finite numbers in row units.",
+          where,
+        );
+        return null;
+      }
+      this.#report(
+        "ERR_SCENE_INVALID_VALUE",
+        "effect's options.on is not a point, an actor or a part of one; the row's origin was used.",
+        "Pass { x, y } in row units, the handle row.actor() returned, or { actor, part, offset }.",
+        where,
+      );
+      return null;
+    }
+    const bag =
+      direct === undefined
+        ? this.#options(given, ANCHOR_OPTIONS, "effect's options.on", where)
+        : {};
+    const actor =
+      direct ?? this.#actorHandles.get(isRecord(bag["actor"]) ? bag["actor"] : {});
+    if (actor === undefined) {
+      this.#report(
+        "ERR_SCENE_INVALID_VALUE",
+        "The actor of effect's options.on is not an actor handle of this scene; the row's origin was used.",
+        "Pass the handle row.actor() returned.",
+        where,
+      );
+      return null;
+    }
+    if (actor.row !== row.index) {
+      // An anchor names its actor by track key within the effect's row, as a hold does.
+      this.#report(
+        "ERR_SCENE_NO_ACTOR",
+        `effect's options.on names an actor of row ${String(actor.row)}, not of row ${String(row.index)}, the effect's row; the row's origin was used.`,
+        "Call effect on the actor's own row.",
+        where,
+      );
+      return null;
+    }
+    const { part = "head" } = bag;
+    if (!isAnchorPart(part)) {
+      this.#report(
+        "ERR_SCENE_INVALID_VALUE",
+        "The part of effect's options.on is not a part of an actor; head was used.",
+        `Use one of: ${ANCHOR_PART_NAMES.join(", ")}.`,
+        where,
+        {
+          nearest:
+            typeof part === "string" ? nearestNames(part, ANCHOR_PART_NAMES) : [],
+        },
+      );
+    }
+    return {
+      actor: { name: actor.track.name, occurrence: actor.track.occurrence },
+      part: isAnchorPart(part) ? part : "head",
+      offset: (bag["offset"] === undefined
+        ? undefined
+        : this.#point(bag["offset"], "effect", where)) ?? { x: 0, y: 0 },
+    };
   }
 
   #prop(row: RowState, item: unknown, options: unknown): Prop {

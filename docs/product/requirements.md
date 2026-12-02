@@ -13,9 +13,9 @@
   between panels — so that the point is carried by the picture rather than by text.
   One-line description: _Short 2D animations where stick figures act out an idea —
   written as code by AI agents._
-- **Target users:** people who ask an agent (Claude Code, Codex and the like) for "a
-  short clip that shows this idea", and the agent that does the work through an Agent
-  Skill. The person does not write the scene; the agent does.
+- **Target users:** people who ask an agent (Claude Code and the like) for "a short clip
+  that shows this idea", and the agent that does the work through an Agent Skill. The
+  person does not write the scene; the agent does.
 - **Core interaction:** the agent reads the vocabulary, writes a scene in TypeScript,
   checks it, looks at check images, fixes it, and renders an MP4. An agent cannot see
   its own output, so the check-and-look loop is the product, not a debugging aid.

@@ -12,6 +12,9 @@ import {
   type ActionDefinition,
   type ActionOptions,
   type Actor,
+  type AnchorPart,
+  type EffectAnchor,
+  type EffectOptions,
   type ActorOptions,
   AsyncBuildError,
   type BackdropDefinition,
@@ -23,6 +26,7 @@ import {
   builtinEffects,
   type BuiltinExpressions,
   builtinExpressions,
+  type BuiltinName,
   type BuiltinProps,
   builtinProps,
   type Clip,
@@ -36,10 +40,13 @@ import {
   type ExpressionDefinition,
   type ExpressOptions,
   type FaceChannels,
+  type HoldOptions,
   InvalidDefaultError,
   InvalidDefinitionError,
+  InvalidPathDataError,
   type ItemKind,
   type ItemOptions,
+  type MoveOptions,
   type NoParams,
   type ParamArgs,
   type ParamSpec,
@@ -54,9 +61,13 @@ import {
   type CheckReport,
   checkReport,
   COULD_NOT_RUN,
+  type CycleKey,
+  type CycleOptions,
   type DrawFunction,
   type DrawingContext,
   type DrawOptions,
+  drawText,
+  type DrawTextOptions,
   type DriveOptions,
   type EffectorName,
   type ExitCode,
@@ -64,6 +75,8 @@ import {
   type Finding,
   type FindingCollector,
   type Gradient,
+  type LabelOptions,
+  type DrawMoment,
   type Moment,
   type MotionFunction,
   type Point,
@@ -72,6 +85,8 @@ import {
   type RandomSource,
   type ReachOptions,
   type Row,
+  type RowView,
+  type SayOptions,
   type Scene,
   scene,
   type SceneClosedError,
@@ -80,8 +95,12 @@ import {
   type ShapeContext,
   type SourceLocation,
   type Span,
+  svgPath,
+  type SvgPathOptions,
   type Stage,
+  type TextAlign,
   type TextMeasurement,
+  type TextSize,
   type Timeline,
   type TimelineRow,
   type TimelineSegment,
@@ -262,9 +281,10 @@ describe("drawing context types", () => {
     expectTypeOf<SkiaTextMetrics>().toExtend<TextMeasurement>();
   });
 
-  it("makes the full interface the shape context plus text", () => {
+  it("makes the full interface the shape context plus reset and text", () => {
     expectTypeOf<DrawingContext>().toExtend<ShapeContext>();
     expectTypeOf<Exclude<keyof DrawingContext, keyof ShapeContext>>().toEqualTypeOf<
+      | "reset"
       | "fillText"
       | "strokeText"
       | "measureText"
@@ -479,7 +499,7 @@ describe("handle types", () => {
 
   it("gives a row an id, an index, an actor, free drawing and its items", () => {
     expectTypeOf<keyof Row>().toEqualTypeOf<
-      "id" | "index" | "actor" | "draw" | "prop" | "backdrop" | "effect"
+      "id" | "index" | "actor" | "draw" | "label" | "prop" | "backdrop" | "effect"
     >();
     expectTypeOf<Row["actor"]>().toEqualTypeOf<(options?: ActorOptions) => Actor>();
     expectTypeOf<Row["draw"]>().toEqualTypeOf<
@@ -489,7 +509,7 @@ describe("handle types", () => {
 
   it("gives an actor an id, its four calls, and do and express", () => {
     expectTypeOf<keyof Actor>().toEqualTypeOf<
-      "id" | "pose" | "reach" | "drive" | "wait" | "do" | "express"
+      "id" | "pose" | "reach" | "drive" | "cycle" | "wait" | "say" | "do" | "express"
     >();
     expectTypeOf<Actor["id"]>().toEqualTypeOf<string>();
     expectTypeOf<Actor["pose"]>().parameters.toEqualTypeOf<
@@ -502,6 +522,32 @@ describe("handle types", () => {
       [motion: MotionFunction, options?: DriveOptions | undefined]
     >();
     expectTypeOf<Actor["wait"]>().parameters.toEqualTypeOf<[seconds: number]>();
+  });
+
+  it("takes a cycle as keyed values and a period, and returns a span", () => {
+    expectTypeOf<Actor["cycle"]>().toEqualTypeOf<
+      (keys: readonly CycleKey[], options: CycleOptions) => Span
+    >();
+    expectTypeOf<Clip["cycle"]>().toEqualTypeOf<Actor["cycle"]>();
+    expectTypeOf<CycleKey>().toEqualTypeOf<{
+      readonly at: number;
+      readonly channels: PoseChannels;
+    }>();
+    expectTypeOf<keyof CycleOptions>().toEqualTypeOf<
+      "period" | "at" | "duration" | "blend" | "mode"
+    >();
+    expectTypeOf<CycleOptions["period"]>().toEqualTypeOf<number>();
+    const rejected = (actor: Actor): void => {
+      // @ts-expect-error a cycle needs its period
+      actor.cycle([{ at: 0, channels: { chest: 0 } }]);
+      // @ts-expect-error a cycle needs its period, also beside other options
+      actor.cycle([{ at: 0, channels: { chest: 0 } }], { duration: 1 });
+      // @ts-expect-error chst is not a channel
+      actor.cycle([{ at: 0, channels: { chst: 0 } }], { period: 1 });
+      // @ts-expect-error a cycle takes keys, not a function
+      actor.cycle((t: number) => ({ chest: t }), { period: 1 });
+    };
+    expect(rejected).toBeTypeOf("function");
   });
 
   it("names the channels and the effectors", () => {
@@ -587,10 +633,38 @@ describe("handle types", () => {
       row.draw((ctx, t, moment) => {
         expectTypeOf(ctx).toEqualTypeOf<ShapeContext>();
         expectTypeOf(t).toEqualTypeOf<number>();
-        expectTypeOf(moment).toEqualTypeOf<Moment>();
+        expectTypeOf(moment).toEqualTypeOf<DrawMoment>();
       });
     expectTypeOf(drawn).returns.toEqualTypeOf<Span>();
+    expectTypeOf<DrawFunction>().toEqualTypeOf<
+      (ctx: ShapeContext, t: number, moment: DrawMoment) => void
+    >();
     expectTypeOf<Parameters<DrawFunction>[0]>().not.toHaveProperty("fillText");
+  });
+
+  it("gives a depth 4 drawing no reset, while the engine's full context keeps it", () => {
+    expectTypeOf<Parameters<DrawFunction>[0]>().not.toHaveProperty("reset");
+    expectTypeOf<DrawingContext>().toHaveProperty("reset");
+    const kept = (row: Row): Span =>
+      row.draw((ctx) => {
+        ctx.save();
+        ctx.resetTransform();
+        ctx.restore();
+      });
+    expectTypeOf(kept).returns.toEqualTypeOf<Span>();
+    const reset = (ctx: { reset(): void }): void => {
+      ctx.reset();
+    };
+    const engine = (ctx: DrawingContext): void => {
+      reset(ctx);
+    };
+    expect(engine).toBeTypeOf("function");
+    const rejected = (row: Row): Span =>
+      row.draw((ctx) => {
+        // @ts-expect-error a depth 4 drawing cannot reset the frame's context
+        reset(ctx);
+      });
+    expect(rejected).toBeTypeOf("function");
   });
 
   it("gives a function the scene time, its segment and the random source", () => {
@@ -602,6 +676,37 @@ describe("handle types", () => {
     }>();
     expectTypeOf<RandomSource["float"]>().toEqualTypeOf<(draw?: number) => number>();
     expectTypeOf<RandomSource["uint32"]>().toEqualTypeOf<(draw?: number) => number>();
+  });
+
+  it("gives a drawing function the moment, its time in the segment and the row's visible area", () => {
+    expectTypeOf<RowView>().toEqualTypeOf<{
+      readonly left: number;
+      readonly right: number;
+      readonly bottom: number;
+      readonly top: number;
+    }>();
+    expectTypeOf<DrawMoment>().toExtend<Moment>();
+    expectTypeOf<DrawMoment["view"]>().toEqualTypeOf<RowView>();
+    expectTypeOf<DrawMoment["t"]>().toEqualTypeOf<number>();
+    expectTypeOf<keyof DrawMoment>().toEqualTypeOf<keyof Moment | "t" | "view">();
+    // A drive has no row to see and its `t` as an argument: its moment is the plain one.
+    expectTypeOf<Parameters<MotionFunction>[1]>().not.toHaveProperty("view");
+    expectTypeOf<Parameters<MotionFunction>[1]>().not.toHaveProperty("t");
+    defineBackdrop({
+      name: "wide",
+      description: "A backdrop that reads the row's edges.",
+      draw(ctx, _params, moment) {
+        expectTypeOf(moment).toEqualTypeOf<DrawMoment>();
+        ctx.fillRect(moment.view.left, 0, moment.view.right - moment.view.left, 1);
+      },
+    });
+    // A draw written against the plain moment is still a draw.
+    const older = (_ctx: ShapeContext, _params: object, moment: Moment): void => {
+      expect(moment.time).toBeTypeOf("number");
+    };
+    expectTypeOf(
+      defineProp({ name: "older", description: "Written before view.", draw: older }),
+    ).toExtend<PropDefinition>();
   });
 });
 
@@ -796,28 +901,248 @@ describe("using definitions", () => {
     expect(rejected).toBeTypeOf("function");
   });
 
-  it("takes no built-in name while the maps are empty", () => {
-    expectTypeOf<keyof BuiltinActions>().toEqualTypeOf<never>();
-    expectTypeOf<keyof BuiltinExpressions>().toEqualTypeOf<never>();
-    expectTypeOf<keyof BuiltinProps>().toEqualTypeOf<never>();
-    expectTypeOf<keyof BuiltinBackdrops>().toEqualTypeOf<never>();
-    expectTypeOf<keyof BuiltinEffects>().toEqualTypeOf<never>();
+  it("names the built-ins in the maps, and none where a kind has no item yet", () => {
+    expectTypeOf<keyof BuiltinActions>().toEqualTypeOf<
+      | "carry"
+      | "cheer"
+      | "pickUp"
+      | "point"
+      | "push"
+      | "run"
+      | "sitDown"
+      | "slump"
+      | "stand"
+      | "think"
+      | "throw"
+      | "walk"
+    >();
+    expectTypeOf<keyof BuiltinExpressions>().toEqualTypeOf<
+      "angry" | "dejected" | "focused" | "happy" | "neutral" | "surprised"
+    >();
+    expectTypeOf<keyof BuiltinProps>().toEqualTypeOf<
+      | "ball"
+      | "box"
+      | "cart"
+      | "desk"
+      | "hoop"
+      | "ladder"
+      | "laptop"
+      | "lever"
+      | "lightbulb"
+      | "rock"
+    >();
+    expectTypeOf<keyof BuiltinBackdrops>().toEqualTypeOf<
+      "court" | "hill" | "night" | "office" | "plain"
+    >();
+    expectTypeOf<BuiltinName<BuiltinProps>>().toEqualTypeOf<
+      | "ball"
+      | "box"
+      | "cart"
+      | "desk"
+      | "hoop"
+      | "ladder"
+      | "laptop"
+      | "lever"
+      | "lightbulb"
+      | "rock"
+    >();
+    expectTypeOf<BuiltinName<{ readonly a: 1; readonly 2: 2 }>>().toEqualTypeOf<"a">();
+    expectTypeOf<BuiltinName<BuiltinEffects>>().toEqualTypeOf<
+      "impact" | "sparkle" | "speedLines" | "sweat"
+    >();
     expectTypeOf(builtinActions).toEqualTypeOf<BuiltinActions>();
     expectTypeOf(builtinExpressions).toEqualTypeOf<BuiltinExpressions>();
     expectTypeOf(builtinProps).toEqualTypeOf<BuiltinProps>();
     expectTypeOf(builtinBackdrops).toEqualTypeOf<BuiltinBackdrops>();
     expectTypeOf(builtinEffects).toEqualTypeOf<BuiltinEffects>();
-    const rejected = (actor: Actor): void => {
-      // @ts-expect-error no built-in action exists yet
-      actor.do("sitDown");
+    expectTypeOf(builtinActions.throw).toExtend<ActionDefinition>();
+    expectTypeOf(builtinExpressions.neutral).toEqualTypeOf<
+      ExpressionDefinition<NoParams>
+    >();
+    expectTypeOf(builtinProps.ball).toExtend<PropDefinition>();
+  });
+
+  it("types a built-in action's parameters and marks by its name", () => {
+    const record = (actor: Actor, row: Row): void => {
+      const ball = row.prop("ball");
+      expectTypeOf(ball).toEqualTypeOf<Prop>();
+      expectTypeOf(actor.do("throw", { ball })).toEqualTypeOf<Span<"release">>();
+      expectTypeOf(
+        actor.do("throw", {
+          ball,
+          to: { x: 1, y: 0.5 },
+          loft: 0.4,
+          bounce: false,
+          mood: "focused",
+          at: 1,
+        }).marks.release,
+      ).toEqualTypeOf<number>();
+      expectTypeOf(actor.do("sitDown")).toEqualTypeOf<Span>();
+      expectTypeOf(
+        actor.do("sitDown", { seat: 0.3, mood: "dejected" }),
+      ).toEqualTypeOf<Span>();
+      expectTypeOf(actor.do("sitDown", { from: 1 })).toEqualTypeOf<Span>();
+      expectTypeOf(
+        actor.do("throw", { ball, from: 1, to: { x: 1.6, y: 0 } }),
+      ).toEqualTypeOf<Span<"release">>();
+      expectTypeOf(
+        actor.do("slump", { depth: 0.5, duration: 2 }),
+      ).toEqualTypeOf<Span>();
+      expectTypeOf(actor.express("dejected", { intensity: 0.5 })).toEqualTypeOf<Span>();
+      expectTypeOf(actor.express("neutral")).toEqualTypeOf<Span>();
+      expectTypeOf(actor.express("happy")).toEqualTypeOf<Span>();
+      expectTypeOf(actor.express("angry", { intensity: 0.5 })).toEqualTypeOf<Span>();
+      expectTypeOf(actor.do("sitDown", { mood: "surprised" })).toEqualTypeOf<Span>();
+      // #26 R6
+      expectTypeOf(actor.do("walk")).toEqualTypeOf<Span>();
+      expectTypeOf(
+        actor.do("walk", { distance: 1.2, from: -0.6, mood: "happy", duration: 3 }),
+      ).toEqualTypeOf<Span>();
+      expectTypeOf(actor.do("run", { distance: 2, from: -1 })).toEqualTypeOf<Span>();
+      expectTypeOf(actor.do("stand")).toEqualTypeOf<Span>();
+      expectTypeOf(
+        actor.do("stand", { duration: 2, mood: "dejected" }),
+      ).toEqualTypeOf<Span>();
+      expectTypeOf(actor.do("think", { ponder: 2 })).toEqualTypeOf<Span>();
+      expectTypeOf(actor.do("cheer", { times: 3 })).toEqualTypeOf<Span<"up">>();
+      expectTypeOf(actor.do("cheer").marks.up).toEqualTypeOf<number>();
+      expectTypeOf(
+        actor.do("point", { to: { x: 1, y: 1.5 }, from: 0.9, hold: 1 }).marks.aimed,
+      ).toEqualTypeOf<number>();
+      expectTypeOf(row.prop("box", { width: 0.5, at: 1 })).toEqualTypeOf<Prop>();
+      // #24 R4
+      expectTypeOf(row.backdrop("night")).toEqualTypeOf<Span>();
+      expectTypeOf(
+        row.backdrop("night", { moon: "full", sky: "#202850", duration: 2 }),
+      ).toEqualTypeOf<Span>();
+      expectTypeOf(row.backdrop("plain", { color: "#ffffff" })).toEqualTypeOf<Span>();
+      expectTypeOf(row.backdrop("office", { blinds: false })).toEqualTypeOf<Span>();
+      expectTypeOf(row.backdrop("court")).toEqualTypeOf<Span>();
+      expectTypeOf(row.backdrop("hill", { grass: "#88bb77" })).toEqualTypeOf<Span>();
+      // R5
+      expectTypeOf(row.prop("ladder")).toEqualTypeOf<Prop>();
+      expectTypeOf(row.prop("ladder", { height: 1.2, lean: 0 })).toEqualTypeOf<Prop>();
+      expectTypeOf(
+        row.prop("lever", { tilt: 0.4, swing: -0.5, swingAt: 1, handle: "right" }),
+      ).toEqualTypeOf<Prop>();
+      expectTypeOf(
+        row.prop("cart", { roll: 1, rollAt: 1, rollFor: 2 }),
+      ).toEqualTypeOf<Prop>();
+      expectTypeOf(row.prop("lightbulb", { lit: false, at: 1 })).toEqualTypeOf<Prop>();
+      expectTypeOf(row.prop("laptop", { faces: "right" })).toEqualTypeOf<Prop>();
+    };
+    expect(record).toBeTypeOf("function");
+  });
+
+  // #27 R6
+  it("types the three actions that move a prop: their prop, parameters and marks", () => {
+    const record = (actor: Actor, row: Row): void => {
+      const box = row.prop("box");
+      expectTypeOf(actor.do("carry", { prop: box })).toEqualTypeOf<
+        Span<"loaded" | "off" | "stop">
+      >();
+      expectTypeOf(
+        actor.do("carry", {
+          prop: box,
+          by: "cart",
+          distance: 2,
+          from: -1,
+          grip: { x: 0, y: 0 },
+          deck: { x: 0.7, y: 0.24 },
+          handle: { x: 0.3, y: 0.5 },
+          mood: "dejected",
+          duration: 4,
+        }).marks.off,
+      ).toEqualTypeOf<number>();
+      expectTypeOf(actor.do("pickUp", { prop: box })).toEqualTypeOf<
+        Span<"grip" | "up">
+      >();
+      actor.do("pickUp", { prop: box, where: { x: 0.3, y: 0.5 }, from: 1, at: 2 });
+      expectTypeOf(
+        actor.do("push", { prop: box, distance: 0.15, by: "lever", tries: 1 }),
+      ).toEqualTypeOf<Span<"contact" | "heave" | "stop">>();
+      actor.do("push", { prop: box, press: { x: 0, y: -0.3 }, from: -1 });
+      // @ts-expect-error cart is neither a parameter of carry nor an option
+      actor.do("carry", { prop: box, cart: box });
+      // @ts-expect-error prop is required
+      actor.do("carry", { distance: 1 });
+      // @ts-expect-error prop is required
+      actor.do("carry");
+      // @ts-expect-error a prop handle is expected, not a number
+      actor.do("pickUp", { prop: 3 });
+      // @ts-expect-error by is arms or cart
+      actor.do("carry", { prop: box, by: "lever" });
+      // @ts-expect-error push has no parameter named force
+      actor.do("push", { prop: box, force: 2 });
+    };
+    expect(record).toBeTypeOf("function");
+  });
+
+  it("rejects an unknown key, a missing prop and an unknown name of a built-in", () => {
+    const rejected = (actor: Actor, row: Row): void => {
+      const ball = row.prop("ball");
+      // @ts-expect-error bal is neither a parameter of throw nor an option
+      actor.do("throw", { ball, bal: ball });
+      // @ts-expect-error ball is required
+      actor.do("throw");
+      // @ts-expect-error ball is required, also beside other keys
+      actor.do("throw", { loft: 0.4 });
+      // @ts-expect-error a prop handle is expected, not a name
+      actor.do("throw", { ball: "ball" });
+      // @ts-expect-error loft is a number
+      actor.do("throw", { ball, loft: "high" });
+      // @ts-expect-error slum is not a built-in action
+      actor.do("slum");
+      // @ts-expect-error sitDown has no parameter named height
+      actor.do("sitDown", { height: 0.3 });
+      // #26 R6
+      // @ts-expect-error walk has no parameter named speed
+      actor.do("walk", { speed: 2 });
+      // @ts-expect-error distance is a number
+      actor.do("walk", { distance: "far" });
+      // @ts-expect-error stand takes no parameter
+      actor.do("stand", { breath: 2 });
+      // @ts-expect-error to is a point
+      actor.do("point", { to: 1 });
+      // @ts-expect-error sad is not a built-in expression
+      actor.do("slump", { mood: "sad" });
+      // @ts-expect-error angy is not a built-in expression
+      actor.express("angy");
+      // @ts-expect-error happy has no parameter named strength
+      actor.express("happy", { strength: 1 });
+      // @ts-expect-error neutral takes no parameter
+      actor.express("neutral", { intensity: 1 });
+      // @ts-expect-error bal is not a built-in prop
+      row.prop("bal");
+      // @ts-expect-error a placement is behind or in front, not on top
+      row.prop("desk").place({ x: 0, y: 0 }, { layer: "top" });
+      // @ts-expect-error latop is not a built-in prop
+      row.prop("latop");
+      // @ts-expect-error ladder has no parameter named rungs
+      row.prop("ladder", { rungs: 4 });
+      // @ts-expect-error a hoop faces left or right
+      row.prop("hoop", { faces: "up" });
+      // @ts-expect-error nite is not a built-in backdrop
+      row.backdrop("nite");
+      // @ts-expect-error a moon is crescent, full or none
+      row.backdrop("night", { moon: "half" });
+      // @ts-expect-error plain has no parameter named sky
+      row.backdrop("plain", { sky: "#000000" });
     };
     expect(rejected).toBeTypeOf("function");
   });
 
-  it("takes a mood as an expression definition", () => {
+  it("takes a mood as a built-in expression's name or an expression definition", () => {
     const smug = defineExpression({ name: "smug", description: "", build: () => ({}) });
     expectTypeOf<ActionOptions["mood"]>().toEqualTypeOf<
-      ExpressionDefinition | undefined
+      | "angry"
+      | "dejected"
+      | "focused"
+      | "happy"
+      | "neutral"
+      | "surprised"
+      | ExpressionDefinition
+      | undefined
     >();
     expectTypeOf(smug).toExtend<NonNullable<ActionOptions["mood"]>>();
   });
@@ -854,8 +1179,43 @@ describe("using definitions", () => {
         draw: () => undefined,
       });
       expectTypeOf(row.effect(sweat)).toEqualTypeOf<Span>();
+      expectTypeOf(row.effect(sweat, { on: actor })).toEqualTypeOf<Span>();
+      expectTypeOf(row.effect(sweat, { on: { x: 1, y: 0 } })).toEqualTypeOf<Span>();
+      expectTypeOf(
+        row.effect(sweat, {
+          on: { actor, part: "handR", offset: { x: 0, y: 0.1 } },
+          at: 1,
+          duration: 2,
+        }),
+      ).toEqualTypeOf<Span>();
+      // @ts-expect-error a part is one of six names
+      row.effect(sweat, { on: { actor, part: "elbowR" } });
+      // @ts-expect-error a prop is not a place for an effect
+      row.effect(sweat, { on: row.prop(ball, { radius: 0.1 }) });
+      // @ts-expect-error on is an option of an effect, not of a backdrop
+      row.backdrop(plain, { on: actor });
+      // #25 R6: a built-in effect's name types its parameters.
+      expectTypeOf(
+        row.effect("sweat", { drops: 4, side: "both", on: actor, duration: 1 }),
+      ).toEqualTypeOf<Span>();
+      expectTypeOf(
+        row.effect("impact", { size: 0.2, spikes: 9 }),
+      ).toEqualTypeOf<Span>();
+      expectTypeOf(
+        row.effect("speedLines", { moving: "left", on: { actor, part: "pelvis" } }),
+      ).toEqualTypeOf<Span>();
+      expectTypeOf(row.effect("sparkle")).toEqualTypeOf<Span>();
+      // @ts-expect-error spakle is not a built-in effect
+      row.effect("spakle");
+      // @ts-expect-error sweat has no parameter named drop
+      row.effect("sweat", { drop: 4 });
+      // @ts-expect-error side is one of back, front and both
+      row.effect("sweat", { side: "left" });
       expectTypeOf(
         row.prop(ball, { radius: 0.1 }).place({ x: 1, y: 0 }, { at: 1 }),
+      ).toEqualTypeOf<Span>();
+      expectTypeOf(
+        row.prop(ball, { radius: 0.1 }).place({ x: 1, y: 0 }, { layer: "front" }),
       ).toEqualTypeOf<Span>();
     };
     expect(record).toBeTypeOf("function");
@@ -863,7 +1223,31 @@ describe("using definitions", () => {
       "at" | "duration" | "blend" | "mode"
     >();
     expectTypeOf<keyof ItemOptions>().toEqualTypeOf<"at" | "duration">();
-    expectTypeOf<keyof PlaceOptions>().toEqualTypeOf<"at">();
+    expectTypeOf<keyof EffectOptions>().toEqualTypeOf<"at" | "duration" | "on">();
+    expectTypeOf<EffectOptions>().toExtend<ItemOptions>();
+    expectTypeOf<EffectOptions["on"]>().toEqualTypeOf<
+      Point | Actor | EffectAnchor | undefined
+    >();
+    expectTypeOf<keyof EffectAnchor>().toEqualTypeOf<"actor" | "part" | "offset">();
+    expectTypeOf<AnchorPart>().toEqualTypeOf<
+      "head" | "pelvis" | "handL" | "handR" | "footL" | "footR"
+    >();
+    expectTypeOf<EffectorName>().toExtend<AnchorPart>();
+    expectTypeOf<keyof PlaceOptions>().toEqualTypeOf<"at" | "layer">();
+    expectTypeOf<PlaceOptions["layer"]>().toEqualTypeOf<
+      "behind" | "front" | undefined
+    >();
+    expectTypeOf<keyof HoldOptions>().toEqualTypeOf<"at" | "offset">();
+    expectTypeOf<keyof MoveOptions>().toEqualTypeOf<"at" | "duration" | "arc">();
+    const moved = (prop: Prop): void => {
+      expectTypeOf(
+        prop.hold("handR", { offset: { x: 0, y: -0.05 } }),
+      ).toEqualTypeOf<Span>();
+      expectTypeOf(prop.move({ x: 1, y: 0 }, { arc: 0.3 })).toEqualTypeOf<Span>();
+      // @ts-expect-error spine is a channel, not a hand or a foot
+      prop.hold("spine");
+    };
+    expect(moved).toBeTypeOf("function");
     expectTypeOf<keyof ActionOptions>().toEqualTypeOf<
       "at" | "duration" | "mood" | "blend" | "mode"
     >();
@@ -871,13 +1255,21 @@ describe("using definitions", () => {
 
   it("gives a clip the actor's depth 2 and 3 calls and mark", () => {
     expectTypeOf<keyof Clip>().toEqualTypeOf<
-      "id" | "duration" | "mood" | "pose" | "reach" | "drive" | "wait" | "mark"
+      | "id"
+      | "duration"
+      | "mood"
+      | "pose"
+      | "reach"
+      | "drive"
+      | "cycle"
+      | "wait"
+      | "mark"
     >();
     expectTypeOf<Clip["duration"]>().toEqualTypeOf<number | null>();
     expectTypeOf<Clip<"release">["mark"]>().parameters.toEqualTypeOf<
       [name: "release", at: number]
     >();
-    expectTypeOf<keyof Prop>().toEqualTypeOf<"id" | "place">();
+    expectTypeOf<keyof Prop>().toEqualTypeOf<"id" | "place" | "hold" | "move">();
   });
 });
 
@@ -903,5 +1295,112 @@ describe("definition errors", () => {
     expectTypeOf<Exclude<keyof InvalidDefaultError, keyof Error>>().toEqualTypeOf<
       "code" | "kind" | "path"
     >();
+  });
+});
+
+describe("text types", () => {
+  it("gives a row label(text, options) and an actor say(text, options), each a span", () => {
+    expectTypeOf<Row["label"]>().toEqualTypeOf<
+      (text: string, options?: LabelOptions) => Span
+    >();
+    expectTypeOf<Stage["label"]>().toEqualTypeOf<Row["label"]>();
+    expectTypeOf<Actor["say"]>().toEqualTypeOf<
+      (text: string, options?: SayOptions) => Span
+    >();
+  });
+
+  it("states the options of a label and of a bubble", () => {
+    expectTypeOf<TextAlign>().toEqualTypeOf<"left" | "center" | "right">();
+    expectTypeOf<LabelOptions>().toEqualTypeOf<{
+      readonly at?: number;
+      readonly duration?: number;
+      readonly x?: number;
+      readonly y?: number;
+      readonly size?: number;
+      readonly align?: TextAlign;
+      readonly width?: number;
+      readonly name?: string;
+    }>();
+    expectTypeOf<SayOptions>().toEqualTypeOf<{
+      readonly at?: number;
+      readonly duration?: number;
+      readonly size?: number;
+      readonly width?: number;
+    }>();
+  });
+
+  it("rejects text that is not a string and an unknown alignment", () => {
+    const valid = (row: Row, actor: Actor): Span[] => [
+      row.label("Before", { at: 0, align: "left" }),
+      actor.say("こんにちは", { width: 1.5 }),
+    ];
+    expectTypeOf(valid).returns.toEqualTypeOf<Span[]>();
+    const rejected = (row: Row, actor: Actor): void => {
+      // @ts-expect-error text is a string, not a number
+      row.label(5);
+      // @ts-expect-error the alignment is left, center or right
+      row.label("Before", { align: "centre" });
+      // @ts-expect-error a bubble is placed by its speaker, not by a point
+      actor.say("こんにちは", { x: 1 });
+    };
+    expect(rejected).toBeTypeOf("function");
+  });
+
+  it("draws text on a shape context and returns the block's size", () => {
+    expectTypeOf(drawText).toEqualTypeOf<
+      (ctx: ShapeContext, text: string, options?: DrawTextOptions) => TextSize
+    >();
+    expectTypeOf<DrawTextOptions>().toEqualTypeOf<{
+      readonly x?: number;
+      readonly y?: number;
+      readonly size?: number;
+      readonly align?: TextAlign;
+      readonly width?: number;
+    }>();
+    expectTypeOf<TextSize>().toEqualTypeOf<{
+      readonly width: number;
+      readonly height: number;
+    }>();
+    const valid = (ctx: DrawingContext): TextSize => drawText(ctx, "止まれ", { y: 1 });
+    expectTypeOf(valid).returns.toEqualTypeOf<TextSize>();
+    const rejected = (ctx: ShapeContext): void => {
+      // @ts-expect-error size is a number, not a string
+      drawText(ctx, "止まれ", { size: "big" });
+    };
+    expect(rejected).toBeTypeOf("function");
+  });
+});
+
+describe("path data types", () => {
+  it("takes a shape context, the d string and optional options, and returns nothing", () => {
+    expectTypeOf(svgPath).toEqualTypeOf<
+      (ctx: ShapeContext, d: string, options?: SvgPathOptions) => void
+    >();
+    expectTypeOf<SvgPathOptions>().toEqualTypeOf<{
+      readonly scale?: number;
+      readonly origin?: Point;
+    }>();
+  });
+
+  it("accepts the full drawing context", () => {
+    const draw = (ctx: DrawingContext): void => {
+      svgPath(ctx, "M0 0 L1 1", { scale: 0.01, origin: { x: 50, y: 100 } });
+    };
+    expect(draw).toBeTypeOf("function");
+    const rejected = (ctx: ShapeContext): void => {
+      // @ts-expect-error scale is a number, not a string
+      svgPath(ctx, "M0 0", { scale: "0.01" });
+    };
+    expect(rejected).toBeTypeOf("function");
+  });
+
+  it("carries the offset and no rejected value", () => {
+    expectTypeOf<
+      InvalidPathDataError["code"]
+    >().toEqualTypeOf<"ERR_SCENE_INVALID_PATH_DATA">();
+    expectTypeOf<Exclude<keyof InvalidPathDataError, keyof Error>>().toEqualTypeOf<
+      "code" | "offset"
+    >();
+    expectTypeOf(InvalidPathDataError).toBeConstructibleWith(8);
   });
 });

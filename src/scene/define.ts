@@ -5,12 +5,13 @@ import {
   type ItemKind,
   ReservedParameterError,
 } from "../errors.js";
-import type { Moment } from "../timeline/segments.js";
+import type { DrawMoment } from "../timeline/segments.js";
 import type { Clip, Stage } from "./handles.js";
 import {
   type Param,
   PARAM_TYPES,
   type ParamSpec,
+  EFFECT_RESERVED_PARAM,
   RESERVED_PARAMS,
   type ResolvedParams,
 } from "./params.js";
@@ -120,9 +121,10 @@ export interface DrawnDefinition<
    *
    * @param ctx - The drawing interface, without text.
    * @param params - Every parameter, defaults filled in.
-   * @param moment - The scene time, the item's segment and its random source.
+   * @param moment - The scene time, the item's segment, its random source and the row's
+   *   visible area.
    */
-  draw(ctx: ShapeContext, params: ResolvedParams<P>, moment: Moment): void;
+  draw(ctx: ShapeContext, params: ResolvedParams<P>, moment: DrawMoment): void;
 }
 
 /**
@@ -249,9 +251,10 @@ export interface DrawnInput<P extends ParamSpec> {
    *
    * @param ctx - The drawing interface, without text.
    * @param params - Every parameter, defaults filled in.
-   * @param moment - The scene time, the item's segment and its random source.
+   * @param moment - The scene time, the item's segment, its random source and the row's
+   *   visible area.
    */
-  draw(ctx: ShapeContext, params: ResolvedParams<P>, moment: Moment): void;
+  draw(ctx: ShapeContext, params: ResolvedParams<P>, moment: DrawMoment): void;
   /**
    * Records the item's sample.
    *
@@ -311,7 +314,10 @@ function checkParam(kind: ItemKind, key: string, raw: unknown): Param {
   const path = `params.${key}`;
   const invalid = (member: string): InvalidDefinitionError =>
     new InvalidDefinitionError(kind, `${path}.${member}`);
-  if (RESERVED_PARAMS.some((name) => name === key)) {
+  if (
+    RESERVED_PARAMS.some((name) => name === key) ||
+    (kind === "effect" && key === EFFECT_RESERVED_PARAM)
+  ) {
     throw new ReservedParameterError(kind, path);
   }
   if (!isRecord(raw)) {
@@ -587,9 +593,13 @@ export function defineBackdrop<const P extends ParamSpec = NoParams>(
 /**
  * Define an effect.
  *
+ * @remarks
+ * An effect draws around its origin, which a scene puts on a point or on an actor
+ * with `row.effect`'s `on` option; a parameter may not be named `on` for that reason.
+ *
  * @param definition - The effect's name, description, parameters and `draw`.
  * @returns The definition, checked and frozen.
- * @throws `ReservedParameterError` when a parameter's name is taken.
+ * @throws `ReservedParameterError` when a parameter's name is taken, `on` included.
  * @throws `InvalidDefaultError` when a default is not a value its parameter allows.
  * @throws `InvalidDefinitionError` when a member is missing or has the wrong shape.
  *

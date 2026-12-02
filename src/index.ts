@@ -37,11 +37,16 @@ export type {
   ShapeContext,
   TextMeasurement,
 } from "./draw/context.js";
+export { svgPath } from "./draw/path-data.js";
+export type { SvgPathOptions } from "./draw/path-data.js";
+export { drawText } from "./draw/text.js";
+export type { DrawTextOptions, TextSize } from "./draw/text.js";
 export {
   AsyncBuildError,
   CharadeError,
   InvalidDefaultError,
   InvalidDefinitionError,
+  InvalidPathDataError,
   ReservedParameterError,
   SceneClosedError,
   UnknownFlagError,
@@ -50,20 +55,6 @@ export {
 export type { ItemKind } from "./errors.js";
 export type { Point } from "./rig/kinematics.js";
 export type { ChannelName, EffectorName } from "./rig/rig.js";
-export {
-  builtinActions,
-  builtinBackdrops,
-  builtinEffects,
-  builtinExpressions,
-  builtinProps,
-} from "./scene/builtins.js";
-export type {
-  BuiltinActions,
-  BuiltinBackdrops,
-  BuiltinEffects,
-  BuiltinExpressions,
-  BuiltinProps,
-} from "./scene/builtins.js";
 export {
   defineAction,
   defineBackdrop,
@@ -85,23 +76,47 @@ export type {
   NoParams,
   PropDefinition,
 } from "./scene/define.js";
+export {
+  builtinActions,
+  builtinBackdrops,
+  builtinEffects,
+  builtinExpressions,
+  builtinProps,
+} from "./scene/builtins.js";
+export type {
+  BuiltinActions,
+  BuiltinBackdrops,
+  BuiltinEffects,
+  BuiltinExpressions,
+  BuiltinName,
+  BuiltinProps,
+} from "./scene/builtins.js";
 export type {
   ActionOptions,
   Actor,
+  AnchorPart,
   ActorOptions,
   Clip,
+  CycleKey,
+  CycleOptions,
   DrawFunction,
   DrawOptions,
   DriveOptions,
+  EffectAnchor,
+  EffectOptions,
   ExpressOptions,
+  HoldOptions,
   ItemOptions,
+  LabelOptions,
   MotionFunction,
+  MoveOptions,
   PlaceOptions,
   PoseChannels,
   PoseOptions,
   Prop,
   ReachOptions,
   Row,
+  SayOptions,
   Span,
   Stage,
 } from "./scene/handles.js";
@@ -124,7 +139,13 @@ export type {
 export { scene } from "./scene/scene.js";
 export type { Scene, SceneOptions } from "./scene/scene.js";
 export type { RandomSource } from "./timeline/random.js";
-export type { BlendMode, Moment } from "./timeline/segments.js";
+export type {
+  BlendMode,
+  DrawMoment,
+  Moment,
+  RowView,
+  TextAlign,
+} from "./timeline/segments.js";
 export type {
   Timeline,
   TimelineRow,

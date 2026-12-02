@@ -24,8 +24,10 @@ import {
 } from "../src/export/hook.js";
 import {
   classifyLoadError,
+  commonJSScope,
   loadScene,
   packageNameOf,
+  SceneFailedError,
   sceneFrom,
 } from "../src/export/loader.js";
 import { scene } from "../src/index.js";
@@ -308,6 +310,53 @@ describe("classifyLoadError", () => {
     });
   });
 
+  it.each([
+    {
+      label: "a package.json that sets type commonjs",
+      scope: { file: "/s/idea.ts", packageJson: "/s/package.json" },
+      fix: ['"type": "module"', "/s/package.json", "idea.mts"],
+    },
+    {
+      label: "a .cts extension",
+      scope: { file: "/s/idea.cts", packageJson: undefined },
+      fix: ["idea.mts"],
+    },
+  ])("names the remedy for a scene read as CommonJS by $label", ({ scope, fix }) => {
+    const error = new SyntaxError("message wording is not read");
+    const classified = classifyLoadError(error, {
+      failures: [],
+      exists: () => false,
+      commonJS: () => scope,
+    });
+    expect(classified.code).toBe("ERR_LOAD_FAILED");
+    expect(classified.cause).toBe(error);
+    for (const part of fix) {
+      expect(classified.fix).toContain(part);
+    }
+  });
+
+  it.each([
+    {
+      label: "a SyntaxError outside a CommonJS scope",
+      error: new SyntaxError("x"),
+      scope: undefined,
+    },
+    {
+      label: "an error that is not a SyntaxError",
+      error: new Error("thrown by the scene"),
+      scope: { file: "/s/idea.ts", packageJson: "/s/package.json" },
+    },
+  ])("keeps the generic fix for $label", ({ error, scope }) => {
+    const generic = classifyLoadError(error, { failures: [], exists: () => false });
+    const classified = classifyLoadError(error, {
+      failures: [],
+      exists: () => false,
+      commonJS: () => scope,
+    });
+    expect(classified.code).toBe("ERR_LOAD_FAILED");
+    expect(classified.fix).toBe(generic.fix);
+  });
+
   it("wraps an error the scene throws, keeping it as the cause", () => {
     let caught: unknown;
     try {
@@ -320,6 +369,58 @@ describe("classifyLoadError", () => {
     const classified = classifyLoadError(caught, { failures: [], exists: () => false });
     expect(classified.code).toBe("ERR_LOAD_FAILED");
     expect(classified.cause).toBe(caught);
+  });
+});
+
+describe("commonJSScope", () => {
+  const reads =
+    (files: Record<string, string>) =>
+    (file: string): string | undefined =>
+      files[file];
+
+  it.each([".cts", ".cjs"])("reads a %s file as CommonJS by its extension", (ext) => {
+    expect(commonJSScope(`/s/scene${ext}`, reads({}))).toEqual({
+      file: `/s/scene${ext}`,
+      packageJson: undefined,
+    });
+  });
+
+  it("names the nearest package.json that sets type commonjs", () => {
+    const read = reads({
+      "/s/package.json": '{ "type": "commonjs" }',
+      "/package.json": '{ "type": "module" }',
+    });
+    expect(commonJSScope("/s/a/scene.ts", read)).toEqual({
+      file: "/s/a/scene.ts",
+      packageJson: "/s/package.json",
+    });
+  });
+
+  it.each([
+    { label: "a typeless package.json", text: '{ "name": "x" }' },
+    { label: "type module", text: '{ "type": "module" }' },
+    { label: "an unreadable package.json", text: "{ not json" },
+    { label: "a package.json that is not an object", text: "null" },
+  ])("reads a .ts file under $label as no CommonJS scope", ({ text }) => {
+    const read = reads({
+      "/s/package.json": text,
+      "/package.json": '{ "type": "commonjs" }',
+    });
+    expect(commonJSScope("/s/scene.ts", read)).toBeUndefined();
+  });
+
+  it("finds no scope with no package.json up to the root", () => {
+    expect(commonJSScope("/s/a/scene.js", reads({}))).toBeUndefined();
+  });
+
+  it("stops at a node_modules folder, as Node does", () => {
+    const read = reads({ "/s/package.json": '{ "type": "commonjs" }' });
+    expect(commonJSScope("/s/node_modules/scene.ts", read)).toBeUndefined();
+  });
+
+  it.each([".mts", ".mjs", ".json"])("gives a %s file no CommonJS scope", (ext) => {
+    const read = reads({ "/s/package.json": '{ "type": "commonjs" }' });
+    expect(commonJSScope(`/s/scene${ext}`, read)).toBeUndefined();
   });
 });
 
@@ -407,6 +508,25 @@ describe("loadScene", () => {
     expect(notices).toHaveLength(1);
   });
 
+  it("keeps the object a scene's build threw as the cause", async () => {
+    const boom = new Error("thrown by the build");
+    const failure: unknown = await loadScene("/s/scene.ts", {
+      notice: () => undefined,
+      install,
+      exists: () => true,
+      localVersion: () => undefined,
+      importModule: () =>
+        new Promise(() => {
+          scene(() => {
+            throw boom;
+          });
+        }),
+    }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(SceneFailedError);
+    expect(failure).toMatchObject({ code: "ERR_LOAD_FAILED" });
+    expect(failure instanceof SceneFailedError ? failure.cause : undefined).toBe(boom);
+  });
+
   it("translates an import failure", async () => {
     await expect(
       loadScene("/s/scene.ts", {
@@ -481,9 +601,12 @@ describe("the built CLI in a child process", () => {
   } {
     const result = run("check", sceneFile, "--json");
     const document = JSON.parse(result.stdout) as {
-      error: { code: string; fix: string };
+      error?: { code: string };
+      findings?: { code: string }[];
     };
-    return { code: document.error.code, stderr: result.stderr, status: result.status };
+    // A scene that loaded is checked, so its code is its first finding's.
+    const code = document.error?.code ?? document.findings?.[0]?.code ?? "";
+    return { code, stderr: result.stderr, status: result.status };
   }
 
   const SCENE =
@@ -532,7 +655,7 @@ describe("the built CLI in a child process", () => {
     );
 
     const result = check("scene.ts");
-    expect(result.code).toBe("ERR_CLI_NOT_IMPLEMENTED");
+    expect(result.code).toBe("ERR_SCENE_NO_DURATION");
     expect(result.stderr).toContain(`resolved ${ownIndex}`);
     expect(result.stderr).not.toContain("LOCAL_COPY_IMPORTED");
     const notices = result.stderr.split("\n").filter((line) => line.includes("9.9.9"));
@@ -540,10 +663,101 @@ describe("the built CLI in a child process", () => {
     expect(notices[0]).toContain(ownVersion());
   });
 
+  it("watches the build function of a scene loaded through the hook", () => {
+    write(
+      work,
+      "scene.ts",
+      [
+        'import { scene } from "charade";',
+        "export default scene({ duration: 1 }, (stage) => {",
+        "  stage.actor().pose({ spine: Math.random() * 0.1 }, { duration: 0.5 });",
+        "});",
+        "",
+      ].join("\n"),
+    );
+    const result = check("scene.ts");
+    expect(result.code).toBe("ERR_CHECK_UNSEEDED_RANDOM");
+    expect(result.status).toBe(1);
+  });
+
+  it("loads a module of definitions for catalog and check (#30 R3)", () => {
+    write(
+      work,
+      "items.ts",
+      [
+        'import { defineAction, defineProp, type Stage } from "charade";',
+        "export const nodAction = defineAction({",
+        '  name: "nod",',
+        '  description: "Nods once.",',
+        '  params: { depth: { type: "number", default: 0.4, min: 0, max: 0.9, doc: "How far." } },',
+        "  build(clip, { depth }) {",
+        "    clip.pose({ neck: depth }, { duration: 0.3 });",
+        "  },",
+        "  sample(stage: Stage): void {",
+        "    stage.actor().do(nodAction);",
+        "  },",
+        "});",
+        "export const overNodAction = defineAction({",
+        '  name: "overNod",',
+        '  description: "Nods past the neck\'s limit.",',
+        "  build(clip) {",
+        "    clip.pose({ neck: 1.5 }, { duration: 0.3 });",
+        "  },",
+        "  sample(stage: Stage): void {",
+        "    stage.actor().do(overNodAction);",
+        "  },",
+        "});",
+        "export default defineProp({",
+        '  name: "dot",',
+        '  description: "A dot.",',
+        "  draw(ctx) {",
+        "    ctx.fillRect(0, 0, 0.1, 0.1);",
+        "  },",
+        "});",
+        "export const helper = 1;",
+        "",
+      ].join("\n"),
+    );
+    const listed = run("catalog", "--defs", "items.ts", "--json");
+    expect(listed.status).toBe(0);
+    const catalog = JSON.parse(listed.stdout) as {
+      items: { kind: string; name: string; params: Record<string, unknown> }[];
+    };
+    expect(catalog.items.map(({ kind, name }) => `${kind} ${name}`)).toEqual([
+      "action nod",
+      "action overNod",
+      "prop dot",
+    ]);
+    expect(catalog.items[0]?.params["depth"]).toMatchObject({ default: 0.4, max: 0.9 });
+
+    const checked = run("check", "--defs", "items.ts", "--json");
+    expect(checked.status).toBe(1);
+    const report = JSON.parse(checked.stdout) as {
+      items: { name: string; findings: { code: string; joint?: string }[] }[];
+    };
+    expect(
+      report.items.map(({ name, findings }) => [
+        name,
+        findings.map(({ code }) => code),
+      ]),
+    ).toEqual([
+      ["nod", []],
+      ["overNod", ["ERR_CHECK_JOINT_LIMIT"]],
+      ["dot", ["ERR_DEFINE_NO_SAMPLE"]],
+    ]);
+
+    write(work, "empty.ts", "export const helper = 1;\n");
+    const empty = run("catalog", "--defs", "empty.ts", "--json");
+    expect(empty.status).toBe(2);
+    expect(JSON.parse(empty.stdout)).toMatchObject({
+      error: { code: "ERR_LOAD_NO_DEFINITIONS" },
+    });
+  });
+
   it("prints no version notice in a folder without charade", () => {
     write(work, "scene.ts", SCENE);
     const result = check("scene.ts");
-    expect(result.code).toBe("ERR_CLI_NOT_IMPLEMENTED");
+    expect(result.code).toBe("ERR_SCENE_NO_DURATION");
     expect(result.stderr).not.toContain("installed");
   });
 
@@ -627,6 +841,42 @@ describe("the built CLI in a child process", () => {
       expect(document.error.fix).toContain(fix);
     },
   );
+
+  it.each([
+    {
+      label: "a package.json that sets type commonjs, as npm init -y writes",
+      manifest: { name: "work", version: "1.0.0", type: "commonjs" },
+      file: "scene.ts",
+      fix: ['"type": "module"', "package.json", "scene.mts"],
+    },
+    {
+      label: "a .cts scene",
+      manifest: { name: "work", version: "1.0.0" },
+      file: "scene.cts",
+      fix: ["scene.mts"],
+    },
+  ])(
+    "names the remedy for a scene Node reads as CommonJS: $label",
+    ({ manifest, file, fix }) => {
+      write(work, "package.json", JSON.stringify(manifest));
+      write(work, file, SCENE);
+      const result = run("check", file, "--json");
+      expect(result.status).toBe(2);
+      const document = JSON.parse(result.stdout) as {
+        error: { code: string; fix: string };
+      };
+      expect(document.error.code).toBe("ERR_LOAD_FAILED");
+      for (const part of fix) {
+        expect(document.error.fix).toContain(part);
+      }
+    },
+  );
+
+  it("loads a .ts scene beside a typeless package.json, which Node detects as a module", () => {
+    write(work, "package.json", JSON.stringify({ name: "work", version: "1.0.0" }));
+    write(work, "scene.ts", SCENE);
+    expect(check("scene.ts").code).toBe("ERR_SCENE_NO_DURATION");
+  });
 
   it("reports a default export that is not a scene", () => {
     write(work, "scene.ts", "export default { kind: 'other' };\n");
