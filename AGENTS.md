@@ -210,7 +210,7 @@ skill fires. Which layer enforces what, and what none of them sees, is `changing
 ## Conventions
 
 - All committed code, comments, configuration, and public documentation are in English,
-  except `README.ja.md`, the Japanese translation of the README's usage sections. A
+  except `docs/README.ja.md`, the Japanese translation of the README's usage sections. A
   change to those sections in `README.md` updates it in the same pull request.
 - **A comment carries only what the code cannot** — a non-obvious why, a trap the next
   edit would spring, an external constraint. Default to none and keep the rest to a line

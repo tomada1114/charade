@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/tomada1114/charade/actions/workflows/ci.yml/badge.svg)](https://github.com/tomada1114/charade/actions/workflows/ci.yml)
 
-**English** | [日本語](README.ja.md)
+**English** | [日本語](docs/README.ja.md)
 
 Short 2D animations where stick figures act out an idea — written as code by AI agents.
 

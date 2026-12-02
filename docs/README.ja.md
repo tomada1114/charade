@@ -2,12 +2,12 @@
 
 [![CI](https://github.com/tomada1114/charade/actions/workflows/ci.yml/badge.svg)](https://github.com/tomada1114/charade/actions/workflows/ci.yml)
 
-[English](README.md) | **日本語**
+[English](../README.md) | **日本語**
 
 棒人間がアイデアを演じる短い 2D アニメーションを、AI エージェントがコードで書くためのツールです。
 
 <p align="center">
-  <img src="docs/media/debugging.gif" width="432" alt="深夜 3 時、バグに詰まった棒人間が頭を抱え、机に頭を打ちつけ、ひらめき、猛然とタイプして Enter を押し、画面が緑になって喜ぶ。">
+  <img src="media/debugging.gif" width="432" alt="深夜 3 時、バグに詰まった棒人間が頭を抱え、机に頭を打ちつけ、ひらめき、猛然とタイプして Enter を押し、画面が緑になって喜ぶ。">
 </p>
 
 Claude
@@ -19,10 +19,10 @@ Code などの AI コーディングエージェントにアイデアを伝え�
 ## 作例
 
 <p align="center">
-  <img src="docs/media/coffee.gif" width="360" alt="机に突っ伏した棒人間がコーヒーをひと口飲み、目が覚め、タスクが終わるまで全速力でタイプする。">
+  <img src="media/coffee.gif" width="360" alt="机に突っ伏した棒人間がコーヒーをひと口飲み、目が覚め、タスクが終わるまで全速力でタイプする。">
 </p>
 
-[岩を動かす 3 つの方法（`docs/media/rock.mp4`）](https://github.com/tomada1114/charade/raw/main/docs/media/rock.mp4)：素手では動かず、てこなら少し動き、台車なら運んでいける。この動画のシーンは組み込みの語彙だけで書かれています（[`docs/media/rock.ts`](docs/media/rock.ts)）。
+[岩を動かす 3 つの方法（`docs/media/rock.mp4`）](https://github.com/tomada1114/charade/raw/main/docs/media/rock.mp4)：素手では動かず、てこなら少し動き、台車なら運んでいける。この動画のシーンは組み込みの語彙だけで書かれています（[`docs/media/rock.ts`](media/rock.ts)）。
 
 ## 必要なもの
 
@@ -53,9 +53,9 @@ Skills**。エージェントがシーンの作り方を知るためのもので
 npx skills add tomada1114/charade
 ```
 
-入るスキルは 2 つです。[`charade-scene`](skills/charade-scene/SKILL.md)
+入るスキルは 2 つです。[`charade-scene`](../skills/charade-scene/SKILL.md)
 はアイデアからクリップを作り、
-[`charade-vocabulary`](skills/charade-vocabulary/SKILL.md)
+[`charade-vocabulary`](../skills/charade-vocabulary/SKILL.md)
 は自分用の動作・小道具・背景を追加します。
 
 **3. charade 本体**はインストール不要です。`npx charade` が取得し、シーンの
@@ -112,7 +112,7 @@ npx charade render idea.ts   # idea.mp4
 ```
 
 `npx charade catalog`
-で組み込みの動作・表情・小道具・背景・エフェクトとそのパラメータを一覧できます。シーンの書き方は[リファレンス（英語）](docs/reference.md)にあります。
+で組み込みの動作・表情・小道具・背景・エフェクトとそのパラメータを一覧できます。シーンの書き方は[リファレンス（英語）](reference.md)にあります。
 
 ## コマンド
 
@@ -130,16 +130,16 @@ npx charade render idea.ts   # idea.mp4
 
 ## もっと知る（英語）
 
-- [リファレンス](docs/reference.md)
-  — シーンを手で書く方法、自分の語彙の作り方、API の全体。
-- [`charade-scene` スキル](skills/charade-scene/SKILL.md) — エージェントがたどる手順。
-- [要件](docs/product/requirements.md) — charade が何で、何でないか、その理由。
+- [リファレンス](reference.md) — シーンを手で書く方法、自分の語彙の作り方、API の全体。
+- [`charade-scene` スキル](../skills/charade-scene/SKILL.md)
+  — エージェントがたどる手順。
+- [要件](product/requirements.md) — charade が何で、何でないか、その理由。
 
-開発への参加は [CONTRIBUTING.md](CONTRIBUTING.md)（英語）を見てください。
+開発への参加は [CONTRIBUTING.md](../CONTRIBUTING.md)（英語）を見てください。
 
 ## ライセンス
 
-コードは [MIT](LICENSE) © tomada。キャラクター・小道具・背景と `docs/media/`
+コードは [MIT](../LICENSE) © tomada。キャラクター・小道具・背景と `docs/media/`
 以下のメディアは自作で、
 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/deed.ja)
 でパブリックドメインに提供しています。
