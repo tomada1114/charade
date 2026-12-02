@@ -4,6 +4,16 @@
 
 Short 2D animations where stick figures act out an idea — written as code by AI agents.
 
+<p align="center">
+  <img src="docs/media/debugging.gif" width="432" alt="A stick figure stuck on a bug at 3 a.m. despairs, bangs its head on the desk, gets an idea, types furiously, hits Enter, and celebrates as the screen turns green.">
+</p>
+
+## Examples
+
+<p align="center">
+  <img src="docs/media/coffee.gif" width="360" alt="A slumped stick figure at a desk takes a sip of coffee, jolts awake, and types at full speed until the task is done.">
+</p>
+
 ## Install
 
 ```sh
