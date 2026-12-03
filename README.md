@@ -219,8 +219,8 @@ is written.
 ### Sound
 
 A scene can play short sound effects, synthesised in code: there are no audio files to
-find or license. Five are built in, `pop`, `whoosh`, `thud`, `ding` and `sparkle`, and
-each starts at `at` and plays for its own length:
+find or license. Six are built in, `pop`, `whoosh`, `thud`, `ding`, `sparkle` and
+`step`, and each starts at `at` and plays for its own length:
 
 ```ts
 import { scene } from "charade";
@@ -240,6 +240,29 @@ so `npx charade catalog --images` also draws each sound as a picture,
 `render` mixes them into an AAC track (48 kHz, mono); a scene without sounds stays
 silent. A sound of your own is a `defineSound` with a `synthesize` that calls `tone`,
 `noise` and `partials`.
+
+Some built-ins make their own sound: `throw` whooshes at its release, the effects
+`impact`, `speedLines` and `sparkle` play a `thud`, a `whoosh` and a `sparkle` at their
+start, and `walk` and `run` play a `step` at each footfall when you ask with
+`footsteps: true`. `volume` on `do` and `effect` scales an item's sounds, and `0` mutes
+them:
+
+```ts
+import { scene } from "charade";
+
+export default scene((stage) => {
+  const hero = stage.actor({ name: "hero" });
+  const ball = stage.prop("ball");
+  hero.do("walk", { from: -0.9, distance: 0.9, footsteps: true });
+  const toss = hero.do("throw", { ball, volume: 0.5 });
+  const landed = toss.marks.release + 0.45;
+  stage.effect("impact", { on: { x: 1, y: 0 }, at: landed, duration: 0.4, volume: 0 });
+});
+```
+
+An action of your own plays a sound with `clip.sound` in its `build`, and an effect of
+your own with a `sounds(clip, params, moment)` method beside its `draw`; both count `at`
+from the item's start.
 
 ## Commands
 

@@ -29,8 +29,11 @@ const impactParams = {
 export const impactEffect: EffectDefinition<typeof impactParams> = defineEffect({
   name: "impact",
   description:
-    "The burst of a hit: a jagged star pops out at its origin with short lines flying outwards between its points, then fades. It plays once over its duration, so give it one of about 0.4 s and start it (at) on the frame of the contact; without a duration it is a still burst. Its origin is the point of contact: a point of the row (on: { x, y }), such as where a thrown ball lands, or a hand or foot of an actor (on: { actor, part: \"handR\" }) for a punch, a kick or a stamp. The star's points are uneven, scattered from the scene's seed.",
+    "The burst of a hit: a jagged star pops out at its origin with short lines flying outwards between its points, then fades. It plays once over its duration, so give it one of about 0.4 s and start it (at) on the frame of the contact; without a duration it is a still burst. Its origin is the point of contact: a point of the row (on: { x, y }), such as where a thrown ball lands, or a hand or foot of an actor (on: { actor, part: \"handR\" }) for a punch, a kick or a stamp. The star's points are uneven, scattered from the scene's seed. A thud plays at its start (volume scales it, 0 mutes it).",
   params: impactParams,
+  sounds(clip) {
+    clip.sound("thud", { at: 0 });
+  },
   draw(ctx, { size, spikes, color }, { duration, progress, random }) {
     // Without a duration there is no progress: a still burst, at its fullest.
     const p = Number.isFinite(duration) ? progress : 0.35;

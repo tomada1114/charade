@@ -78,9 +78,15 @@ recorded sample is written against; changing any of it changes all of them at on
   `Row.backdrop` and `Row.effect`, the handles `Clip` (what an action's `build` records
   on) and `Prop`, and the option types `ActionOptions`, `ExpressOptions`, `ItemOptions`,
   `EffectOptions` (with `EffectAnchor` and `AnchorPart`), `PlaceOptions`, `HoldOptions`
-  and `MoveOptions`, and sound adds `Row.sound` with `SoundOptions`;
-  `.claude/rules/vocabulary.md` holds how they behave. Handles are interfaces an author
-  is handed and never implements, so a later issue adds a method as a minor change.
+  and `MoveOptions`, and sound adds `Row.sound` with `SoundOptions` and `SoundClip`, the
+  `sound` call an action's `Clip` extends and an effect's `sounds` is handed;
+  `.claude/rules/vocabulary.md` holds how they behave.
+- An item's options share one bag with its parameters, so each option is a reserved name
+  in every definition of the kinds that take it: `at`, `duration`, `mood`, `blend`,
+  `mode` everywhere, `on` for an effect, and `volume` for an action, an effect and a
+  sound (`a.do`, `row.effect` and `row.sound` take it). `define…` rejects a parameter of
+  a reserved name with `ReservedParameterError`. Handles are interfaces an author is
+  handed and never implements, so a later issue adds a method as a minor change.
   `row.actor` and `row.draw` take an options bag rather than a positional name, so
   placement and layering can be added the same way.
 - An id is `row<i>` for a row and `row<i>/<kind>/<name>/<occurrence>` for an item; an
@@ -157,7 +163,10 @@ recorded sample is written against; changing any of it changes all of them at on
   always has an end, `at` plus its length or the shorter `duration`, so it lengthens the
   scene like any bounded segment, a sound starting on the last frame included, by the
   rule above and with no special case. Nothing in a frame reads a sound track: drawing,
-  the state description and every check but the sound check skip it.
+  the state description and every check but the sound check skip it. A sound an action
+  or an effect plays (`clip.sound`) counts `at` from the item's start and moves no
+  cursor either, so it never changes what an action occupies; one that outlasts the
+  action lengthens the scene as any bounded segment does.
 - `Span` is generic in its mark names, `Span<Marks extends string = never>`, so an
   action can return `Span<"release">` later without a break; the calls of this layer
   state no marks. An open-ended call's `end` and `duration` are `Infinity`.

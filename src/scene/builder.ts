@@ -24,6 +24,7 @@ import {
   type HoldData,
   type ItemData,
   type LabelData,
+  type Moment,
   type MoveData,
   type PlaceData,
   type PoseData,
@@ -38,7 +39,7 @@ import { type Micros, toSeconds } from "../timeline/time.js";
 import type { Timeline } from "../timeline/timeline.js";
 import type { Vocabulary } from "./builtins.js";
 import { type Definition, type SoundDefinition, allows } from "./define.js";
-import type { Actor, Prop, Row, Span, Stage } from "./handles.js";
+import type { Actor, Prop, Row, SoundClip, Span, Stage } from "./handles.js";
 import type { Param } from "./params.js";
 import { isRecord, microsOf } from "./values.js";
 
@@ -137,6 +138,20 @@ interface Where {
   readonly target?: string;
 }
 
+/** Who plays a sound: the scene on a row, or an action or effect from its own start. */
+interface SoundSource {
+  /** The call named in findings. */
+  readonly call: string;
+  /** What `at` is counted from. */
+  readonly offset: Micros;
+  /** The item's `volume`, which multiplies the sound's own. */
+  readonly gain: number;
+  /** An open-ended effect's: a sound at an infinite time is left out without a finding. */
+  readonly open: boolean;
+}
+
+const SCENE_SOUND: SoundSource = { call: "sound", offset: 0, gain: 1, open: false };
+
 interface Phases {
   readonly anticipation: Micros;
   readonly blend: Micros;
@@ -153,10 +168,10 @@ const DRIVE_OPTIONS = [...TIMING, "blend", "mode"];
 const CYCLE_OPTIONS = [...TIMING, "period", "blend", "mode"];
 const DRAW_OPTIONS = [...TIMING, "name"];
 const ACTOR_OPTIONS = ["name"];
-const ACTION_OPTIONS = [...TIMING, "mood", "blend", "mode"];
+const ACTION_OPTIONS = [...TIMING, "mood", "blend", "mode", "volume"];
 const EXPRESS_OPTIONS = [...TIMING, "blend", "mode"];
 const ITEM_OPTIONS: readonly string[] = TIMING;
-const EFFECT_OPTIONS = [...TIMING, "on"];
+const EFFECT_OPTIONS = [...TIMING, "on", "volume"];
 const SOUND_OPTIONS = [...TIMING, "volume"];
 /** A sound's loudest gain: twice its own level, +6 dB. */
 const MAX_VOLUME = 2;
@@ -1482,6 +1497,7 @@ export class SceneBuilder {
     const mode =
       bag["mode"] === undefined ? undefined : this.#mode(bag["mode"], "do", where);
     const mood = this.#mood(bag["mood"], where);
+    const gain = this.#volume(bag["volume"], where, "do");
     const start = this.#startOf(actor, "do", bag["at"], where);
     const params =
       action === undefined
@@ -1506,8 +1522,15 @@ export class SceneBuilder {
     actor.moodSlots.push(moodSlot);
     const marks = new Map<string, Micros>();
     if (action !== undefined && params !== undefined) {
+      const sound = this.#soundCall(this.#rows[actor.row] ?? this.#top, {
+        call: "clip.sound",
+        offset: start,
+        gain,
+        open: false,
+      });
       const clip = Object.freeze({
         id: actor.id,
+        sound,
         duration: duration === undefined ? null : toSeconds(duration),
         mood: mood?.name ?? null,
         pose: (channels: unknown, poseOptions?: unknown) =>
@@ -1811,6 +1834,36 @@ export class SceneBuilder {
           : data,
     });
     this.#latest = Math.max(this.#latest, end ?? 0);
+    if (definition.kind === "effect") {
+      const gain = this.#volume(
+        bag["volume"],
+        { row: row.index, target: id },
+        "effect",
+      );
+      // A hand-built definition is checked by shape only; `sounds` is optional.
+      if (typeof (definition.sounds as unknown) === "function") {
+        const clip = this.#soundClip(row, {
+          call: "clip.sound",
+          offset: start,
+          gain,
+          open: end === null,
+        });
+        const moment: Moment = {
+          time: toSeconds(start),
+          duration: end === null ? Infinity : toSeconds(end - start),
+          progress: 0,
+          // The effect's own key, the one its `draw` is handed.
+          random: randomSource({
+            seed: this.#settings.seed,
+            row: row.index,
+            kind,
+            name: definition.name,
+            occurrence: track.occurrence,
+          }),
+        };
+        definition.sounds?.(clip, params as never, moment);
+      }
+    }
     return { track, span };
   }
 
@@ -1912,35 +1965,56 @@ export class SceneBuilder {
    * Records a sound on `row`: one bounded segment from `at` to the sound's length, or
    * to `at + duration` when that is sooner. A sound has no cursor.
    */
-  #sound(row: RowState, item: unknown, options: unknown): Span {
+  #sound(
+    row: RowState,
+    item: unknown,
+    options: unknown,
+    source: SoundSource = SCENE_SOUND,
+  ): Span {
+    const { call, offset } = source;
     const where: Where = { row: row.index };
-    const definition = this.#definition("sound", item, "sound", where);
+    const definition = this.#definition("sound", item, call, where);
     const bag = this.#options(
       options,
       [...SOUND_OPTIONS, ...knownKeys(definition, options)],
-      "sound",
+      call,
       where,
     );
-    const start = this.#seconds(bag["at"], "sound's options.at", where) ?? 0;
-    let cut = this.#seconds(bag["duration"], "sound's options.duration", where);
+    if (source.open && bag["at"] === Infinity) {
+      // An open-ended effect's end: a sound there would never start.
+      return Object.freeze({
+        start: Infinity,
+        end: Infinity,
+        duration: 0,
+        marks: NO_MARKS,
+      });
+    }
+    // `at` is quantised on its own and the item's start added in microseconds, so a
+    // sound at an action's mark starts exactly on it.
+    const start =
+      (this.#seconds(bag["at"], `${call}'s options.at`, where) ?? 0) + offset;
+    const local = (end: Micros): Span => spanOf(start - offset, end - offset);
+    let cut = this.#seconds(bag["duration"], `${call}'s options.duration`, where);
     // One sample is the shortest a sound plays: `µs × SAMPLE_RATE < 1e6` is shorter.
     if (cut !== undefined && cut * SAMPLE_RATE < 1_000_000) {
       this.#report(
         "ERR_SCENE_OUT_OF_RANGE",
-        "sound's options.duration is shorter than one sample; the whole sound was used.",
+        `${call}'s options.duration is shorter than one sample; the whole sound was used.`,
         "Give duration at least 1/48000 s, or leave it out to play the whole sound.",
         where,
       );
       cut = undefined;
     }
     if (definition === undefined) {
-      return spanOf(start, start);
+      return local(start);
     }
     const key = JSON.stringify(["sound", definition.name]);
     const occurrence = row.occurrences.get(key) ?? 0;
     const id = `row${String(row.index)}/sound/${definition.name}/${String(occurrence)}`;
     const target: Where = { row: row.index, target: id };
-    const volume = this.#volume(bag["volume"], target);
+    // Multiplied and not clamped again: a loud item over a loud sound may clip, which
+    // `check` reports rather than the scene quietly changing what was written.
+    const volume = this.#volume(bag["volume"], target, call) * source.gain;
     const params = this.#resolve(definition, bag, 0, target) ?? {};
     let given: unknown;
     try {
@@ -1952,7 +2026,7 @@ export class SceneBuilder {
         "Make the sound's length(params) return a number of seconds without throwing.",
         target,
       );
-      return spanOf(start, start);
+      return local(start);
     }
     const length = microsOf(given);
     if (length === undefined || length * SAMPLE_RATE < 1_000_000) {
@@ -1962,7 +2036,7 @@ export class SceneBuilder {
         "Make the sound's length(params) return a finite number of seconds above 0.",
         target,
       );
-      return spanOf(start, start);
+      return local(start);
     }
     const end = start + Math.min(cut ?? length, length);
     const track = this.#track(row, "sound", definition.name);
@@ -1972,22 +2046,37 @@ export class SceneBuilder {
       // A built-in named by a string is found again by its name; nothing to keep.
       definition: typeof item === "string" ? null : definition,
       params,
-      volume,
+      volume: volume + 0,
     };
     track.segments.push({ start, end, data });
     this.#latest = Math.max(this.#latest, end);
-    return spanOf(start, end);
+    return local(end);
   }
 
-  /** A sound's gain from `raw`: 1 when left out, clamped into 0..2 with a finding. */
-  #volume(raw: unknown, where: Where): number {
+  /** The `SoundClip` an item plays its sounds on, from `offset`, scaled by `gain`. */
+  #soundClip(row: RowState, source: SoundSource): SoundClip {
+    return Object.freeze({ sound: this.#soundCall(row, source) }) as SoundClip;
+  }
+
+  #soundCall(
+    row: RowState,
+    source: SoundSource,
+  ): (sound: unknown, options?: unknown) => Span {
+    return (sound, options) => {
+      this.#open();
+      return this.#sound(row, sound, options, source);
+    };
+  }
+
+  /** A volume from `raw`: 1 when left out, clamped into 0..2 with a finding. */
+  #volume(raw: unknown, where: Where, call: string): number {
     if (raw === undefined) {
       return 1;
     }
     if (typeof raw !== "number") {
       this.#report(
         "ERR_SCENE_INVALID_VALUE",
-        "sound's options.volume is not a number; 1 was used.",
+        `${call}'s options.volume is not a number; 1 was used.`,
         `Give volume a linear gain from 0 to ${String(MAX_VOLUME)}.`,
         where,
       );
@@ -1996,7 +2085,7 @@ export class SceneBuilder {
     if (!Number.isFinite(raw)) {
       this.#report(
         "ERR_SCENE_OUT_OF_RANGE",
-        "sound's options.volume is not a finite number; 1 was used.",
+        `${call}'s options.volume is not a finite number; 1 was used.`,
         `Give volume a linear gain from 0 to ${String(MAX_VOLUME)}.`,
         where,
       );
@@ -2006,7 +2095,7 @@ export class SceneBuilder {
     if (clamped !== raw + 0) {
       this.#report(
         "ERR_SCENE_OUT_OF_RANGE",
-        `sound's options.volume is ${String(raw)}, outside 0 to ${String(MAX_VOLUME)}; ${String(clamped)} was used.`,
+        `${call}'s options.volume is ${String(raw)}, outside 0 to ${String(MAX_VOLUME)}; ${String(clamped)} was used.`,
         `Give volume a linear gain from 0 to ${String(MAX_VOLUME)}.`,
         where,
         { measured: { value: raw, min: 0, max: MAX_VOLUME } },
