@@ -19,14 +19,19 @@ export const buzzerSound: SoundDefinition<typeof buzzerParams> = defineSound({
   params: buzzerParams,
   length: () => 0.5,
   synthesize(s, { pitch }) {
-    for (const hz of [110, 116]) {
+    // Unequal levels, so the beat between the two roughens the buzz without ever
+    // cancelling it.
+    for (const [hz, gain] of [
+      [110, 0.28],
+      [116, 0.14],
+    ] as const) {
       s.tone({
         wave: "square",
         from: hz * pitch,
         duration: 0.5,
         attack: 0.005,
         release: 0.04,
-        gain: 0.22,
+        gain,
       });
     }
   },
