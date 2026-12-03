@@ -2365,6 +2365,7 @@ describe("the sounds built-ins make (#113)", () => {
     ["impact", "thud"],
     ["speedLines", "whoosh"],
     ["sparkle", "sparkle sound"],
+    ["sweat", "drip"],
   ] as const)("says in the description of %s that it plays a %s", (name, sound) => {
     expect(builtinEffects[name].description).toContain(`${sound} plays`);
   });
@@ -2380,12 +2381,20 @@ describe("a built-in sound", () => {
     readonly max?: number;
   }
 
-  it("is the six sounds", () => {
+  it("is the fourteen sounds", () => {
     expect(SOUNDS.map(([name]) => name)).toEqual([
+      "boing",
+      "buzzer",
+      "click",
       "ding",
+      "drip",
+      "gaan",
       "pop",
+      "slideDown",
+      "slideUp",
       "sparkle",
       "step",
+      "tada",
       "thud",
       "whoosh",
     ]);
@@ -2420,6 +2429,7 @@ describe("a built-in sound", () => {
     }).toMatchSnapshot();
   });
 
+  // #111 and #114 REQ-002, and the parameter ends of #114's Boundaries.
   it.each(SOUNDS)(
     "keeps %s under -6 dBFS at the ends of its parameters",
     (_name, sound) => {
@@ -2433,7 +2443,11 @@ describe("a built-in sound", () => {
         });
         expect(built.findings).toEqual([]);
         for (const cue of soundCues(built.timeline)) {
-          expect(peakOf(synthesizeCue(cue, 3)).value).toBeLessThanOrEqual(0.501);
+          const samples = synthesizeCue(cue, 3);
+          expect(peakOf(samples).value).toBeLessThanOrEqual(0.501);
+          // A NaN sample is no peak, so the windows are what show one.
+          const { rms } = windowsOf(samples);
+          expect(rms.every((value) => Number.isFinite(value))).toBe(true);
         }
       }
     },

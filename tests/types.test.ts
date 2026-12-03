@@ -1562,7 +1562,20 @@ describe("sound types", () => {
 
   it("names the built-in sounds", () => {
     expectTypeOf<keyof BuiltinSounds>().toEqualTypeOf<
-      "ding" | "pop" | "sparkle" | "step" | "thud" | "whoosh"
+      | "boing"
+      | "buzzer"
+      | "click"
+      | "ding"
+      | "drip"
+      | "gaan"
+      | "pop"
+      | "slideDown"
+      | "slideUp"
+      | "sparkle"
+      | "step"
+      | "tada"
+      | "thud"
+      | "whoosh"
     >();
     expectTypeOf(builtinSounds).toEqualTypeOf<BuiltinSounds>();
     expectTypeOf<BuiltinSounds["pop"]>().toExtend<SoundDefinition>();

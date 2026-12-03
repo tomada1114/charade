@@ -39,10 +39,18 @@ import { impactEffect } from "./effects/impact.js";
 import { sparkleEffect } from "./effects/sparkle.js";
 import { speedLinesEffect } from "./effects/speedLines.js";
 import { sweatEffect } from "./effects/sweat.js";
+import { boingSound } from "./sounds/boing.js";
+import { buzzerSound } from "./sounds/buzzer.js";
+import { clickSound } from "./sounds/click.js";
 import { dingSound } from "./sounds/ding.js";
+import { dripSound } from "./sounds/drip.js";
+import { gaanSound } from "./sounds/gaan.js";
 import { popSound } from "./sounds/pop.js";
+import { slideDownSound } from "./sounds/slideDown.js";
+import { slideUpSound } from "./sounds/slideUp.js";
 import { sparkleSound } from "./sounds/sparkle.js";
 import { stepSound } from "./sounds/step.js";
+import { tadaSound } from "./sounds/tada.js";
 import { thudSound } from "./sounds/thud.js";
 import { whooshSound } from "./sounds/whoosh.js";
 
@@ -258,19 +266,36 @@ export const builtinEffects: BuiltinEffects = Object.freeze({
  * The built-in sounds by name: what `row.sound("name")` accepts.
  *
  * @remarks
- * They are `ding`, `pop`, `sparkle`, `step`, `thud`, `whoosh`.
+ * They are `boing`, `buzzer`, `click`, `ding`, `drip`, `gaan`, `pop`, `slideDown`,
+ * `slideUp`, `sparkle`, `step`, `tada`, `thud`, `whoosh`.
  *
  * @public
  */
 export interface BuiltinSounds {
   /** @hidden */
+  readonly boing: typeof boingSound;
+  /** @hidden */
+  readonly buzzer: typeof buzzerSound;
+  /** @hidden */
+  readonly click: typeof clickSound;
+  /** @hidden */
   readonly ding: typeof dingSound;
   /** @hidden */
+  readonly drip: typeof dripSound;
+  /** @hidden */
+  readonly gaan: typeof gaanSound;
+  /** @hidden */
   readonly pop: typeof popSound;
+  /** @hidden */
+  readonly slideDown: typeof slideDownSound;
+  /** @hidden */
+  readonly slideUp: typeof slideUpSound;
   /** @hidden */
   readonly sparkle: typeof sparkleSound;
   /** @hidden */
   readonly step: typeof stepSound;
+  /** @hidden */
+  readonly tada: typeof tadaSound;
   /** @hidden */
   readonly thud: typeof thudSound;
   /** @hidden */
@@ -283,10 +308,18 @@ export interface BuiltinSounds {
  * @public
  */
 export const builtinSounds: BuiltinSounds = Object.freeze({
+  boing: boingSound,
+  buzzer: buzzerSound,
+  click: clickSound,
   ding: dingSound,
+  drip: dripSound,
+  gaan: gaanSound,
   pop: popSound,
+  slideDown: slideDownSound,
+  slideUp: slideUpSound,
   sparkle: sparkleSound,
   step: stepSound,
+  tada: tadaSound,
   thud: thudSound,
   whoosh: whooshSound,
 });

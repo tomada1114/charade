@@ -440,7 +440,11 @@ describe("catalog <name>", () => {
       name: "prop.bal",
       nearest: ["prop.ball", "prop.box"],
     },
-    { label: "different case", name: "SITDOWN", nearest: ["action.sitDown"] },
+    {
+      label: "different case",
+      name: "SITDOWN",
+      nearest: ["action.sitDown", "sound.slideDown"],
+    },
     { label: "an emoji", name: "🪨", nearest: [] },
   ])("lists $nearest as nearest for $label", async ({ name, nearest }) => {
     const result = await runCli(["catalog", name, "--json"], bare);
@@ -619,7 +623,8 @@ describe("a definitions module (R3)", () => {
 
 describe("sounds in the catalog", () => {
   // REQ-001
-  it("lists the five built-in sounds, each with a length: line", async () => {
+  // #111 REQ-001 and #114 REQ-001
+  it("lists the built-in sounds, each with a length: line", async () => {
     const result = await runCli(["catalog"], bare);
     expect(result.exitCode).toBe(0);
     for (const [name, length] of [
@@ -628,6 +633,14 @@ describe("sounds in the catalog", () => {
       ["thud", "0.300"],
       ["ding", "1.200"],
       ["sparkle", "0.460"],
+      ["boing", "0.500"],
+      ["slideUp", "0.600"],
+      ["slideDown", "0.600"],
+      ["buzzer", "0.500"],
+      ["tada", "0.900"],
+      ["click", "0.015"],
+      ["drip", "0.100"],
+      ["gaan", "1.500"],
     ] as const) {
       const block = new RegExp(
         `^sound ${name} — .+\\n(?:  .+\\n)*?  length: ${length.replace(".", "\\.")} s\\n`,
@@ -647,6 +660,33 @@ describe("sounds in the catalog", () => {
     );
   });
 
+  // #114 REQ-001
+  it.each([
+    ["boing", "pitch"],
+    ["slideUp", "pitch, length"],
+    ["slideDown", "pitch, length"],
+    ["buzzer", "pitch"],
+    ["tada", "pitch"],
+    ["click", ""],
+    ["drip", "pitch"],
+    ["gaan", "pitch"],
+  ])("lists %s with a description and its parameters (%s)", async (name, keys) => {
+    const { items } = parsed(
+      await runCli(["catalog", `sound.${name}`, "--json"], bare),
+    );
+    expect(items).toHaveLength(1);
+    const [item] = items;
+    expect(item?.description).toMatch(/Its onset is /u);
+    expect(Object.keys(item?.params ?? {}).join(", ")).toBe(keys);
+  });
+
+  it("prints slideUp's length parameter beside its length: line", async () => {
+    const { stdout } = await runCli(["catalog", "sound.slideUp"], bare);
+    expect(stdout).toMatch(
+      /\nsound slideUp — .+\n {2}pitch: number, default 1, 0\.5\.\.2 x — .+\n {2}length: number, default 0\.6, 0\.2\.\.2 s — .+\n {2}length: 0\.600 s\n/,
+    );
+  });
+
   it("gives a sound's length at its defaults under --json, and no other kind one", async () => {
     const { items } = parsed(await runCli(["catalog", "--json"], bare));
     const lengths = Object.fromEntries(
@@ -655,10 +695,18 @@ describe("sounds in the catalog", () => {
         .map((item) => [`${item.kind}.${item.name}`, item.length]),
     );
     expect(lengths).toEqual({
+      "sound.boing": 0.5,
+      "sound.buzzer": 0.5,
+      "sound.click": 0.015,
       "sound.ding": 1.2,
+      "sound.drip": 0.1,
+      "sound.gaan": 1.5,
       "sound.pop": 0.08,
+      "sound.slideDown": 0.6,
+      "sound.slideUp": 0.6,
       "sound.sparkle": 0.46,
       "sound.step": 0.06,
+      "sound.tada": 0.9,
       "sound.thud": 0.3,
       "sound.whoosh": 0.3,
     });
@@ -903,10 +951,18 @@ describe("catalog --images (R4)", () => {
       "prop.lever.png",
       "prop.lightbulb.png",
       "prop.rock.png",
+      "sound.boing.png",
+      "sound.buzzer.png",
+      "sound.click.png",
       "sound.ding.png",
+      "sound.drip.png",
+      "sound.gaan.png",
       "sound.pop.png",
+      "sound.slideDown.png",
+      "sound.slideUp.png",
       "sound.sparkle.png",
       "sound.step.png",
+      "sound.tada.png",
       "sound.thud.png",
       "sound.whoosh.png",
     ];
@@ -917,7 +973,7 @@ describe("catalog --images (R4)", () => {
       names.map((name) => path.join(out, name)),
     );
     expect(document.images?.at(-1)?.path).toBe(path.join(out, "sound.whoosh.png"));
-    expect(document.items).toHaveLength(43);
+    expect(document.items).toHaveLength(51);
     // An action is a contact sheet; an expression is one frame at the sample's size.
     expect(sizeOf(readFileSync(path.join(out, "action.throw.png")))[0]).toBe(1568);
     expect(sizeOf(readFileSync(path.join(out, "expression.dejected.png")))).toEqual([

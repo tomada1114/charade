@@ -215,7 +215,7 @@ describe("row.sound", () => {
       expect.objectContaining({
         code: "ERR_SCENE_UNKNOWN_SOUND",
         row: 0,
-        nearest: ["ding"],
+        nearest: ["ding", "boing"],
       }),
     ]);
     expect(built.timeline.rows[0]?.tracks).toEqual([]);
@@ -1048,8 +1048,14 @@ describe("the sounds an effect makes (#113)", () => {
   });
 
   it("leaves an effect without sounds silent", () => {
+    // Every built-in effect makes a sound since #114, so this one is a user's.
+    const glow = defineEffect({
+      name: "glow",
+      description: "Glows without a sound.",
+      draw: () => undefined,
+    });
     const built = scene({ duration: 1 }, (stage) => {
-      stage.effect("sweat", { on: stage.actor() });
+      stage.effect(glow, { on: stage.actor() });
     });
     expect(soundsOf(built)).toEqual([]);
   });
@@ -1079,5 +1085,69 @@ describe("a scene of built-ins that make sound, written with names", () => {
         .map((cue) => cue.name)
         .sort(),
     ).toEqual(["sparkle", "step", "step", "step", "step", "thud", "whoosh"]);
+  });
+});
+
+describe("the eight sounds of #114", () => {
+  // REQ-003
+  it.each(["slideUp", "slideDown"] as const)(
+    "records %s with length 2 as a segment of 2 s",
+    (name) => {
+      const built = scene({ duration: 3 }, (stage) => {
+        stage.sound(name, { at: 0.5, length: 2 });
+      });
+      expect(built.findings).toEqual([]);
+      expect(soundsOf(built)).toEqual([
+        [`row0/sound/${name}/0`, 500_000, 2_500_000, 1],
+      ]);
+    },
+  );
+
+  it("records slideDown at 2 with length 1.2 from 2.000 to 3.200 s", () => {
+    const built = scene({ duration: 4 }, (stage) => {
+      stage.sound("slideDown", { at: 2, length: 1.2 });
+    });
+    expect(soundsOf(built)).toEqual([
+      ["row0/sound/slideDown/0", 2_000_000, 3_200_000, 1],
+    ]);
+  });
+
+  // Boundary: length is the sound's own parameter, so duration still cuts it short.
+  it("cuts slideUp with length 2 at a duration of 0.5 s", () => {
+    const built = scene({ duration: 3 }, (stage) => {
+      stage.sound("slideUp", { length: 2, duration: 0.5 });
+    });
+    expect(built.findings).toEqual([]);
+    expect(soundsOf(built)).toEqual([["row0/sound/slideUp/0", 0, 500_000, 1]]);
+    expect(built.timeline.rows[0]?.tracks[0]?.segments[0]?.data).toMatchObject({
+      params: { length: 2, pitch: 1 },
+    });
+  });
+
+  it("reports a length past 2 s as out of range and plays 2 s", () => {
+    const built = scene({ duration: 3 }, (stage) => {
+      stage.sound("slideDown", { length: 5 });
+    });
+    expect(built.findings).toEqual([
+      expect.objectContaining({ code: "ERR_SCENE_OUT_OF_RANGE" }),
+    ]);
+    expect(soundsOf(built)).toEqual([["row0/sound/slideDown/0", 0, 2_000_000, 1]]);
+  });
+
+  // REQ-004
+  it("starts a drip at the start of a sweat effect", () => {
+    const built = scene({ duration: 3 }, (stage) => {
+      stage.effect("sweat", { on: stage.actor(), at: 1.5, duration: 1 });
+    });
+    expect(built.findings).toEqual([]);
+    expect(soundsOf(built)).toEqual([["row0/sound/drip/0", 1_500_000, 1_600_000, 1]]);
+  });
+
+  it("makes one drip at the start of a sweat open-ended over 10 s", () => {
+    const built = scene({ duration: 10 }, (stage) => {
+      stage.effect("sweat", { on: stage.actor() });
+    });
+    expect(built.findings).toEqual([]);
+    expect(soundsOf(built)).toEqual([["row0/sound/drip/0", 0, 100_000, 1]]);
   });
 });
