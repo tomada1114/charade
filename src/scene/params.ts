@@ -207,3 +207,6 @@ export const RESERVED_PARAMS = ["at", "duration", "mood", "blend", "mode"] as co
 
 /** `row.effect` takes `on` in that bag as well, so an effect's parameter may not be it. */
 export const EFFECT_RESERVED_PARAM = "on";
+
+/** `row.sound` takes `volume` in that bag as well, so a sound's parameter may not be it. */
+export const SOUND_RESERVED_PARAM = "volume";

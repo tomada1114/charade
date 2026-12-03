@@ -1,11 +1,12 @@
+import type { ItemKind } from "../errors.js";
 import {
   builtinActions,
   builtinBackdrops,
   builtinEffects,
   builtinExpressions,
   builtinProps,
+  builtinSounds,
 } from "../vocabulary/index.js";
-import type { Definition } from "./define.js";
 
 export {
   builtinActions,
@@ -13,6 +14,7 @@ export {
   builtinEffects,
   builtinExpressions,
   builtinProps,
+  builtinSounds,
 };
 export type {
   BuiltinActions,
@@ -20,6 +22,7 @@ export type {
   BuiltinEffects,
   BuiltinExpressions,
   BuiltinProps,
+  BuiltinSounds,
 } from "../vocabulary/index.js";
 
 /**
@@ -30,7 +33,7 @@ export type {
 export type BuiltinName<Map> = keyof Map & string;
 
 /** The built-in maps a scene resolves names against, by kind. */
-export type Vocabulary = Readonly<Record<Definition["kind"], object>>;
+export type Vocabulary = Readonly<Record<ItemKind, object>>;
 
 export const BUILTIN_VOCABULARY: Vocabulary = {
   action: builtinActions,
@@ -38,4 +41,5 @@ export const BUILTIN_VOCABULARY: Vocabulary = {
   prop: builtinProps,
   backdrop: builtinBackdrops,
   effect: builtinEffects,
+  sound: builtinSounds,
 };

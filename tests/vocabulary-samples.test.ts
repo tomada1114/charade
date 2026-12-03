@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { peakOf, windowsOf } from "../src/audio/measure.js";
+import { mixScene, soundCues, synthesizeCue } from "../src/audio/mix.js";
 import { sampleFrames } from "../src/check/catalog.js";
 import { checkScene, lastFrameOf } from "../src/check/check.js";
 import { type LogEntry, RecordingContext } from "../src/check/recorder.js";
@@ -15,6 +17,7 @@ import {
   builtinEffects,
   builtinExpressions,
   builtinProps,
+  builtinSounds,
   type Definition,
   type EffectDefinition,
   type ExpressionDefinition,
@@ -22,6 +25,7 @@ import {
   type Row,
   type Scene,
   scene,
+  type SoundDefinition,
   type Span,
   type Stage,
 } from "../src/index.js";
@@ -2243,4 +2247,73 @@ describe("the three actions that move a prop", () => {
       "ERR_SCENE_INVALID_VALUE",
     ]);
   });
+});
+
+describe("a built-in sound", () => {
+  const SOUNDS: readonly (readonly [string, SoundDefinition])[] =
+    Object.entries(builtinSounds);
+
+  /** A parameter's numeric range, as a definition declares it. */
+  interface Range {
+    readonly min?: number;
+    readonly max?: number;
+  }
+
+  it("is the five sounds", () => {
+    expect(SOUNDS.map(([name]) => name)).toEqual([
+      "ding",
+      "pop",
+      "sparkle",
+      "thud",
+      "whoosh",
+    ]);
+  });
+
+  it.each(SOUNDS)(
+    "lists %s under its own name, kind and a description",
+    (name, sound) => {
+      expect(sound.name).toBe(name);
+      expect(sound.kind).toBe("sound");
+      expect(sound.description.length).toBeGreaterThan(20);
+      expect(Object.isFrozen(sound)).toBe(true);
+    },
+  );
+
+  // The record: RMS and zero crossings per 10 ms window, a ten-thousandth each.
+  it.each(SOUNDS)("plays the sample of %s as recorded", (_name, sound) => {
+    const built = scene((stage) => {
+      sound.sample?.(stage);
+    });
+    expect(built.findings).toEqual([]);
+    expect(checkScene(built).findings).toEqual([]);
+    const segments = built.timeline.rows.flatMap((row) =>
+      row.tracks.flatMap((track) => track.segments.map((segment) => segment.data)),
+    );
+    expect(segments).toEqual([expect.objectContaining({ definition: sound })]);
+    const frames = (lastFrameOf(built.timeline) ?? 0) + 1;
+    const { rms, crossings } = windowsOf(mixScene(built.timeline, frames));
+    expect({
+      rms: rms.map((value) => Math.round(value * 1e4)),
+      crossings,
+    }).toMatchSnapshot();
+  });
+
+  it.each(SOUNDS)(
+    "keeps %s under -6 dBFS at the ends of its parameters",
+    (_name, sound) => {
+      const ranges = Object.entries(sound.params as Readonly<Record<string, Range>>);
+      const ends = ranges.flatMap(([key, { min, max }]) =>
+        [min, max].flatMap((value) => (value === undefined ? [] : [{ [key]: value }])),
+      );
+      for (const params of [{}, ...ends]) {
+        const built = scene({ duration: 4 }, (stage) => {
+          stage.sound(sound as never, params);
+        });
+        expect(built.findings).toEqual([]);
+        for (const cue of soundCues(built.timeline)) {
+          expect(peakOf(synthesizeCue(cue, 3)).value).toBeLessThanOrEqual(0.501);
+        }
+      }
+    },
+  );
 });

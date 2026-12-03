@@ -71,6 +71,7 @@ const vocabulary: Vocabulary = {
   prop: { ball: ballProp },
   backdrop: {},
   effect: {},
+  sound: {},
 };
 
 /** Runs `build` against the test vocabulary, which has names the built-ins lack yet. */

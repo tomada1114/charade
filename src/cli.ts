@@ -24,7 +24,9 @@ import {
   sampleScene,
   selectItems,
 } from "./check/catalog.js";
+import { soundCues } from "./audio/mix.js";
 import { describeState, formatState, type StateDescription } from "./check/describe.js";
+import { formatSounds } from "./check/sounds.js";
 import {
   type CheckReport,
   checkReport,
@@ -965,23 +967,25 @@ function runCheck(
   text: TextSetup,
 ): CommandOutcome {
   const { strict, at } = invocation;
-  const { findings, truncated } = checkScene(scene, text.check);
+  const { findings, truncated, sounds } = checkScene(scene, text.check);
   const report = checkReport(findings, { strict, truncated });
   const exitCode = exitCodeFor(findings, { strict });
+  // The cue list comes last: it is how an agent that cannot hear sees the sound.
+  const cues = sounds.length === 0 ? "" : `\n${formatSounds(sounds)}`;
   if (at === undefined) {
     return {
       kind: "done",
       exitCode,
-      document: { ...report },
-      text: formatReport(report),
+      document: { ...report, sounds },
+      text: `${formatReport(report)}${cues}`,
     };
   }
   const state = describeState(scene, frameIn(scene, at, "check.at"));
   return {
     kind: "done",
     exitCode,
-    document: { ...report, state },
-    text: `${formatReport(report)}\n${formatState(state)}`,
+    document: { ...report, state, sounds },
+    text: `${formatReport(report)}\n${formatState(state)}${cues}`,
   };
 }
 
@@ -1116,7 +1120,11 @@ async function runRender(
   }
   // A scene without a length carries an error finding, so it never gets here.
   const lastFrame = lastFrameOf(scene.timeline) ?? 0;
-  await findEncoder(environment.spawn, environment.platform);
+  await findEncoder(
+    environment.spawn,
+    environment.platform,
+    soundCues(scene.timeline).length > 0,
+  );
   const out = invocation.out ?? videoBeside(invocation.scene);
   await writeVideo(scene, text.font ?? "sans-serif", out, lastFrame + 1, environment);
   return {
@@ -1283,6 +1291,7 @@ async function runCheckSamples(
           },
         ],
         truncated: false,
+        sounds: [],
       };
     } else {
       const text = await textSetup(built, defs, environment, false);

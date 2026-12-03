@@ -657,6 +657,160 @@ describe("encoding", () => {
   });
 });
 
+describe("sound", () => {
+  /** `small` with a pop at 0.5 s. */
+  const sounding = (): Scene =>
+    scene({ duration: 1, fps: 10, width: 64, height: 36 }, (stage) => {
+      stage.actor().pose({ pelvisX: 0.2 }, { duration: 1 });
+      stage.sound("pop", { at: 0.5 });
+    });
+
+  const NO_AAC = WITH_X264.replace(/^.* aac .*\n/m, "");
+
+  // REQ-005
+  it("keeps the arguments of a scene without sounds as they were, with -an", async () => {
+    const fake = fakeFfmpeg();
+    await render(small(), fake);
+    const args = encodings(fake)[0] ?? [];
+    const temp = args.at(-1) ?? "";
+    expect(args).toEqual([
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-nostats",
+      "-progress",
+      "pipe:1",
+      "-f",
+      "rawvideo",
+      "-pix_fmt",
+      "rgba",
+      "-video_size",
+      "64x36",
+      "-framerate",
+      "10",
+      "-i",
+      "pipe:0",
+      "-an",
+      "-vf",
+      "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "medium",
+      "-crf",
+      "18",
+      "-pix_fmt",
+      "yuv420p",
+      "-colorspace",
+      "bt709",
+      "-color_primaries",
+      "bt709",
+      "-color_trc",
+      "bt709",
+      "-color_range",
+      "tv",
+      "-movflags",
+      "+faststart",
+      "-f",
+      "mp4",
+      "-y",
+      temp,
+    ]);
+  });
+
+  it("maps a WAV beside the output in as an AAC track", async () => {
+    let seen: string[] = [];
+    let header = "";
+    const fake = fakeFfmpeg({
+      encode: {
+        onFrame: () => {
+          seen = readdirSync(folder);
+          const wav = seen.find((name) => name.endsWith(".audio.wav"));
+          if (wav !== undefined) {
+            header = readFileSync(path.join(folder, wav)).subarray(0, 4).toString();
+          }
+        },
+      },
+    });
+    const result = await render(sounding(), fake);
+    expect(result.exitCode).toBe(0);
+    const args = encodings(fake)[0] ?? [];
+    const wav = args[args.lastIndexOf("-i") + 1] ?? "";
+    expect(path.dirname(wav)).toBe(folder);
+    expect(path.basename(wav)).toMatch(/^\.scene\.mp4\.[0-9a-f]{12}\.audio\.wav$/);
+    expect(args).not.toContain("-an");
+    const at = args.indexOf(wav);
+    expect(args.slice(at - 1, at + 9)).toEqual([
+      "-i",
+      wav,
+      "-map",
+      "0:v",
+      "-map",
+      "1:a",
+      "-c:a",
+      "aac",
+      "-b:a",
+      "192k",
+    ]);
+    expect(header).toBe("RIFF");
+    expect(seen).toContain(path.basename(wav));
+    expect(readdirSync(folder)).toEqual(["scene.mp4"]);
+  });
+
+  it("removes the WAV when the encode fails", async () => {
+    const fake = fakeFfmpeg({ encode: { exitCode: 1, stderr: "broken" } });
+    const result = await render(sounding(), fake, {}, ["--json"]);
+    expect(result.exitCode).toBe(2);
+    expect(readdirSync(folder)).toEqual([]);
+  });
+
+  it("removes the WAV when interrupted", async () => {
+    const interrupt = fakeInterrupts();
+    const fake = fakeFfmpeg({
+      encode: {
+        onFrame: (received) => {
+          if (received === 2) {
+            interrupt.fire();
+          }
+        },
+      },
+    });
+    const result = await render(
+      sounding(),
+      fake,
+      { interrupts: interrupt.interrupts },
+      ["--json"],
+    );
+    expect(document(result).error?.code).toBe("ERR_RENDER_INTERRUPTED");
+    expect(readdirSync(folder)).toEqual([]);
+  });
+
+  it("exits 2 with install guidance when ffmpeg lacks aac and the scene has sounds", async () => {
+    const fake = fakeFfmpeg({ listing: NO_AAC });
+    const result = await render(sounding(), fake, { platform: "darwin" }, ["--json"]);
+    expect(result.exitCode).toBe(2);
+    const { error } = document(result);
+    expect(error?.code).toBe("ERR_ENV_NO_AAC");
+    expect(error?.fix).toContain("brew install ffmpeg");
+    expect(encodings(fake)).toEqual([]);
+    expect(readdirSync(folder)).toEqual([]);
+  });
+
+  it("does not ask for aac when the scene has no sounds", async () => {
+    const result = await render(small(), fakeFfmpeg({ listing: NO_AAC }));
+    expect(result.exitCode).toBe(0);
+  });
+
+  it("does not take another AAC encoder for ffmpeg's own", async () => {
+    const listing = NO_AAC.replace(
+      "Encoders:",
+      "Encoders:\n A....D aac_at               aac (AudioToolbox) (codec aac)\n A....D libfdk_aac           Fraunhofer FDK AAC (codec aac)",
+    );
+    const result = await render(sounding(), fakeFfmpeg({ listing }), {}, ["--json"]);
+    expect(document(result).error?.code).toBe("ERR_ENV_NO_AAC");
+  });
+});
+
 describe("process interrupts", () => {
   it.each(["SIGINT", "SIGTERM", "SIGHUP"] as const)(
     "listens for %s until stopped",

@@ -39,6 +39,11 @@ import { impactEffect } from "./effects/impact.js";
 import { sparkleEffect } from "./effects/sparkle.js";
 import { speedLinesEffect } from "./effects/speedLines.js";
 import { sweatEffect } from "./effects/sweat.js";
+import { dingSound } from "./sounds/ding.js";
+import { popSound } from "./sounds/pop.js";
+import { sparkleSound } from "./sounds/sparkle.js";
+import { thudSound } from "./sounds/thud.js";
+import { whooshSound } from "./sounds/whoosh.js";
 
 /**
  * The built-in actions by name: what `a.do("name")` accepts.
@@ -246,4 +251,38 @@ export const builtinEffects: BuiltinEffects = Object.freeze({
   sparkle: sparkleEffect,
   speedLines: speedLinesEffect,
   sweat: sweatEffect,
+});
+
+/**
+ * The built-in sounds by name: what `row.sound("name")` accepts.
+ *
+ * @remarks
+ * They are `ding`, `pop`, `sparkle`, `thud`, `whoosh`.
+ *
+ * @public
+ */
+export interface BuiltinSounds {
+  /** @hidden */
+  readonly ding: typeof dingSound;
+  /** @hidden */
+  readonly pop: typeof popSound;
+  /** @hidden */
+  readonly sparkle: typeof sparkleSound;
+  /** @hidden */
+  readonly thud: typeof thudSound;
+  /** @hidden */
+  readonly whoosh: typeof whooshSound;
+}
+
+/**
+ * The built-in sounds, by name.
+ *
+ * @public
+ */
+export const builtinSounds: BuiltinSounds = Object.freeze({
+  ding: dingSound,
+  pop: popSound,
+  sparkle: sparkleSound,
+  thud: thudSound,
+  whoosh: whooshSound,
 });

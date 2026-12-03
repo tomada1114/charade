@@ -261,6 +261,8 @@ const USE: Readonly<Record<ItemKind, string>> = {
   backdrop: 'stage.backdrop("name", { …, at, duration })',
   effect:
     'stage.effect("name", { …, at, duration, on }) — on is where its origin is: a point { x, y }, an actor (the centre of its head, followed every frame), or { actor, part, offset } with part one of head, pelvis, handL, handR, footL, footR; without it, the row\'s origin',
+  sound:
+    'stage.sound("name", { …, at, duration, volume }) — at is when it starts (0 without it), duration only cuts it short, volume is a linear gain 0..2',
 };
 
 const range = (min: number | null, max: number | null): string =>

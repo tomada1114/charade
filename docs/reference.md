@@ -329,5 +329,39 @@ export default scene({ rows: 2 }, (stage) => {
 });
 ```
 
+- `row.sound(name, options)` plays a sound effect and returns its span. The built-in
+  sounds are `pop`, `whoosh`, `thud`, `ding` and `sparkle`, each at or under −6 dBFS.
+  The options are `at` (no cursor: without it the sound starts at 0), `duration`, which
+  cuts the sound short with a 10 ms fade and never lengthens it, `volume` from 0 to 2,
+  and the sound's own parameters. A sound lengthens the scene like any other item.
+  `defineSound` makes your own from a `length(params)` in seconds and a
+  `synthesize(s, params, moment)` that calls the `SoundContext`'s `tone`, `noise` and
+  `partials`, with times in seconds from the sound's start; `volume` is a reserved
+  parameter name. Every sound is synthesised in code at 48 kHz mono: there is no audio
+  file input. `check` lists the sounds as cues with their peaks and warns when the mix
+  clips (`ERR_CHECK_SOUND_CLIPS`); `render` adds an AAC track, using ffmpeg's own `aac`
+  encoder (`ERR_ENV_NO_AAC` without it).
+
+```ts
+import { defineSound, scene } from "charade";
+
+const tickSound = defineSound({
+  name: "tick",
+  description: "A short dry click, as of a clock. Its onset is at its start.",
+  length: () => 0.05,
+  synthesize(s) {
+    s.tone({ wave: "square", from: 2000, attack: 0.001, decay: 0.03, gain: 0.2 });
+  },
+});
+
+export default scene((stage) => {
+  const hero = stage.actor();
+  const thrown = hero.do("throw", { ball: stage.prop("ball") });
+  stage.sound("whoosh", { at: thrown.marks.release });
+  stage.sound("thud", { at: thrown.end, volume: 0.8, weight: 1.5 });
+  stage.sound(tickSound, { at: 0.2 });
+});
+```
+
 See the generated TypeDoc documentation from `pnpm docs:build` for the full API
 reference.

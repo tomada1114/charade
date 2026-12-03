@@ -6,6 +6,8 @@ import path from "node:path";
 import process from "node:process";
 import type { Readable, Writable } from "node:stream";
 
+import { mixScene, soundCues } from "../audio/mix.js";
+import { encodeWav } from "../audio/wav.js";
 import { drawFrame } from "../draw/frame.js";
 import { CharadeError } from "../errors.js";
 import type { Scene } from "../scene/scene.js";
@@ -121,6 +123,19 @@ export class NoLibx264Error extends CharadeError {
   constructor(platform: string) {
     super("The ffmpeg on PATH has no libx264 encoder, which render uses for H.264.");
     this.fix = `Install an ffmpeg built with libx264. ${installGuidance(platform)}`;
+  }
+}
+
+/** The scene has sounds and the `ffmpeg` on `PATH` was built without its `aac` encoder. */
+export class NoAacError extends CharadeError {
+  readonly code = "ERR_ENV_NO_AAC" as const;
+  readonly fix: string;
+
+  constructor(platform: string) {
+    super(
+      "The scene has sounds, and the ffmpeg on PATH has no aac encoder, which render uses for its audio.",
+    );
+    this.fix = `Install an ffmpeg built with its aac encoder. ${installGuidance(platform)}`;
   }
 }
 
@@ -255,13 +270,20 @@ function tailOf(stream: Readable): () => string {
 }
 
 const LIBX264 = /^\s*V\S*\s+libx264\s/m;
+// ffmpeg's own AAC encoder; `aac_at` and `libfdk_aac` are other encoders and other args.
+const AAC = /^\s*A\S*\s+aac\s/m;
 
 /**
- * Confirms that `ffmpeg` is on `PATH` and has libx264, by listing its encoders.
+ * Confirms that `ffmpeg` is on `PATH` and has libx264, by listing its encoders, and,
+ * when the scene has sounds, its `aac` encoder.
  *
- * @throws FfmpegMissingError, FfmpegUnusableError or NoLibx264Error.
+ * @throws FfmpegMissingError, FfmpegUnusableError, NoLibx264Error or NoAacError.
  */
-export async function findEncoder(spawn: Spawn, platform: string): Promise<void> {
+export async function findEncoder(
+  spawn: Spawn,
+  platform: string,
+  audio = false,
+): Promise<void> {
   let child: EncoderProcess;
   try {
     child = spawn(FFMPEG, ["-hide_banner", "-encoders"]);
@@ -289,14 +311,21 @@ export async function findEncoder(spawn: Spawn, platform: string): Promise<void>
   if (!LIBX264.test(listing)) {
     throw new NoLibx264Error(platform);
   }
+  if (audio && !AAC.test(listing)) {
+    throw new NoAacError(platform);
+  }
 }
 
-/** ffmpeg's arguments for raw RGBA frames on stdin to an H.264 MP4 at `file`. */
+/**
+ * ffmpeg's arguments for raw RGBA frames on stdin to an H.264 MP4 at `file`, with the
+ * WAV at `audio` as an AAC track, or with no audio (`-an`) when there is none.
+ */
 export function encodeArgs(
   width: number,
   height: number,
   fps: number,
   file: string,
+  audio?: string,
 ): string[] {
   return [
     "-hide_banner",
@@ -315,7 +344,9 @@ export function encodeArgs(
     String(fps),
     "-i",
     "pipe:0",
-    "-an",
+    ...(audio === undefined
+      ? ["-an"]
+      : ["-i", audio, "-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "192k"]),
     "-vf",
     "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
     "-c:v",
@@ -459,10 +490,33 @@ async function stream(
   }
 }
 
-/** A name for the partial file, hidden, in the output's own folder. */
-function temporaryBeside(out: string): string {
+/** A hidden name in the output's own folder: the partial file, or the audio's WAV. */
+function temporaryBeside(out: string, suffix: "partial" | "audio.wav"): string {
   const { dir, base } = path.parse(out);
-  return path.join(dir, `.${base}.${randomBytes(6).toString("hex")}.partial`);
+  return path.join(dir, `.${base}.${randomBytes(6).toString("hex")}.${suffix}`);
+}
+
+/**
+ * Creates `file`, which must not exist yet, with `bytes` in it. When the write fails
+ * after the file was created, the file is removed; one that already existed is left.
+ */
+async function writeExclusive(file: string, bytes?: Uint8Array): Promise<void> {
+  let handle;
+  try {
+    handle = await open(file, "wx");
+  } catch (error) {
+    throw new OutputWriteError(error);
+  }
+  try {
+    if (bytes !== undefined) {
+      await handle.writeFile(bytes);
+    }
+    await handle.close();
+  } catch (error) {
+    await handle.close().catch(() => undefined);
+    await rm(file, { force: true });
+    throw new OutputWriteError(error);
+  }
 }
 
 /**
@@ -481,29 +535,43 @@ export async function writeVideo(
 ): Promise<number> {
   const { width, height } = scene;
   const { fps } = scene.timeline;
-  const temp = temporaryBeside(out);
+  const temp = temporaryBeside(out, "partial");
+  const audio =
+    soundCues(scene.timeline).length === 0
+      ? undefined
+      : {
+          file: temporaryBeside(out, "audio.wav"),
+          wav: encodeWav(mixScene(scene.timeline, frames)),
+          created: false,
+        };
+  const temporaries = audio === undefined ? [temp] : [temp, audio.file];
   let child: EncoderProcess | undefined;
   const run = { interrupted: false };
-  // Listening before the partial file exists, so an interrupt during the open cannot
-  // leave it behind.
+  // Listening before the temporary files exist, so an interrupt during an open cannot
+  // leave one behind.
   const stop = environment.interrupts(() => {
     run.interrupted = true;
     child?.kill("SIGKILL");
-    try {
-      rmSync(temp, { force: true });
-    } catch {
-      // Windows refuses to remove a file ffmpeg still holds open; the signal must
-      // still be re-raised rather than end in an uncaught exception.
+    for (const file of temporaries) {
+      try {
+        rmSync(file, { force: true });
+      } catch {
+        // Windows refuses to remove a file ffmpeg still holds open; the signal must
+        // still be re-raised rather than end in an uncaught exception.
+      }
     }
   });
   try {
-    try {
-      await (await open(temp, "wx")).close();
-    } catch (error) {
-      throw new OutputWriteError(error);
+    await writeExclusive(temp);
+    if (audio !== undefined) {
+      await writeExclusive(audio.file, audio.wav);
+      audio.created = true;
     }
     try {
-      child = environment.spawn(FFMPEG, encodeArgs(width, height, fps, temp));
+      child = environment.spawn(
+        FFMPEG,
+        encodeArgs(width, height, fps, temp, audio?.file),
+      );
     } catch (error) {
       throw new EncoderFailedError(null, "", error);
     }
@@ -534,6 +602,9 @@ export async function writeVideo(
     await rm(temp, { force: true });
     throw run.interrupted ? new RenderInterruptedError() : error;
   } finally {
+    if (audio?.created === true) {
+      await rm(audio.file, { force: true });
+    }
     stop();
   }
 }

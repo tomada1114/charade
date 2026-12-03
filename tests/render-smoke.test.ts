@@ -63,11 +63,41 @@ function probeOutput(stream: Stream): string {
   return JSON.stringify({ programs: [], stream_groups: [], streams: [stream] });
 }
 
-/** A fake subprocess boundary: tools present, render succeeds, ffprobe prints `probe`. */
+interface StreamEntry {
+  codec_type?: string;
+  codec_name?: string;
+  sample_rate?: string;
+  channels?: number;
+  duration?: string;
+}
+
+/** What real ffprobe prints for the sample's two streams (ffmpeg 9, 2026-12-03). */
+const GOOD_VIDEO_ENTRY: StreamEntry = {
+  codec_type: "video",
+  codec_name: "h264",
+  duration: "2.033333",
+};
+const GOOD_AUDIO_ENTRY: StreamEntry = {
+  codec_type: "audio",
+  codec_name: "aac",
+  sample_rate: "48000",
+  channels: 1,
+  duration: "2.033333",
+};
+
+function streamsOutput(...streams: StreamEntry[]): string {
+  return JSON.stringify({ programs: [], stream_groups: [], streams });
+}
+
+/**
+ * A fake subprocess boundary: tools present, render succeeds, the frame-counting ffprobe
+ * prints `probe` and the stream-listing one `streams`.
+ */
 function fakeSpawn(
   overrides: { ffmpeg?: SpawnResult; ffprobeVersion?: SpawnResult } & {
     render?: SpawnResult;
     probe?: SpawnResult;
+    streams?: SpawnResult;
   } = {},
 ) {
   const scenes: string[] = [];
@@ -79,7 +109,9 @@ function fakeSpawn(
       );
     }
     if (command === "ffprobe") {
-      return overrides.probe ?? ok(probeOutput(GOOD_STREAM));
+      return args.includes("-count_frames")
+        ? (overrides.probe ?? ok(probeOutput(GOOD_STREAM)))
+        : (overrides.streams ?? ok(streamsOutput(GOOD_VIDEO_ENTRY, GOOD_AUDIO_ENTRY)));
     }
     directories.push(options.cwd);
     scenes.push(readFileSync(path.join(options.cwd, "sample.ts"), "utf8"));
@@ -321,6 +353,124 @@ describe("render-smoke when a step fails", () => {
 
     expect(main([], spawn, cli)).toBe(1);
     expect(stderrCodes()).toEqual(["ERR_SMOKE_UNEXPECTED"]);
+  });
+});
+
+describe("render-smoke against the probed audio", () => {
+  it("renders a sample with a sound and lists its streams", () => {
+    const { spawn, scenes } = fakeSpawn();
+
+    expect(main([], spawn, cli)).toBe(0);
+    expect(scenes[0]).toContain('.sound("ding", { at: 1.5 })');
+    const listing = spawn.mock.calls.find(
+      ([command, args]) =>
+        command === "ffprobe" &&
+        !args.includes("-version") &&
+        !args.includes("-count_frames"),
+    );
+    expect(listing?.[1]).toContain(
+      "stream=codec_type,codec_name,sample_rate,channels,duration",
+    );
+    expect(listing?.[1].at(-1)).toBe(path.join(listing?.[2].cwd ?? "", "sample.mp4"));
+  });
+
+  it.each([
+    [
+      "no audio stream",
+      [GOOD_VIDEO_ENTRY],
+      ["ERR_SMOKE_AUDIO_CODEC", "ERR_SMOKE_AUDIO_FORMAT", "ERR_SMOKE_AUDIO_DURATION"],
+    ],
+    [
+      "another codec",
+      [GOOD_VIDEO_ENTRY, { ...GOOD_AUDIO_ENTRY, codec_name: "mp3" }],
+      ["ERR_SMOKE_AUDIO_CODEC"],
+    ],
+    [
+      "44.1 kHz",
+      [GOOD_VIDEO_ENTRY, { ...GOOD_AUDIO_ENTRY, sample_rate: "44100" }],
+      ["ERR_SMOKE_AUDIO_FORMAT"],
+    ],
+    [
+      "two channels",
+      [GOOD_VIDEO_ENTRY, { ...GOOD_AUDIO_ENTRY, channels: 2 }],
+      ["ERR_SMOKE_AUDIO_FORMAT"],
+    ],
+    [
+      "audio longer by more than one AAC frame",
+      [GOOD_VIDEO_ENTRY, { ...GOOD_AUDIO_ENTRY, duration: "2.060000" }],
+      ["ERR_SMOKE_AUDIO_DURATION"],
+    ],
+    [
+      "audio shorter by more than one AAC frame",
+      [GOOD_VIDEO_ENTRY, { ...GOOD_AUDIO_ENTRY, duration: "2.000000" }],
+      ["ERR_SMOKE_AUDIO_DURATION"],
+    ],
+    [
+      "no video duration",
+      [{ codec_type: "video" }, GOOD_AUDIO_ENTRY],
+      ["ERR_SMOKE_AUDIO_DURATION"],
+    ],
+    [
+      "a duration that is not a number",
+      [GOOD_VIDEO_ENTRY, { ...GOOD_AUDIO_ENTRY, duration: "N/A" }],
+      ["ERR_SMOKE_AUDIO_DURATION"],
+    ],
+  ] as const)("fails on %s", (_label, streams, codes) => {
+    const { spawn } = fakeSpawn({ streams: ok(streamsOutput(...streams)) });
+
+    expect(main([], spawn, cli)).toBe(1);
+    expect(stderrCodes()).toEqual(codes);
+  });
+
+  it("passes audio within one AAC frame of the video", () => {
+    const { spawn } = fakeSpawn({
+      streams: ok(
+        streamsOutput(GOOD_VIDEO_ENTRY, { ...GOOD_AUDIO_ENTRY, duration: "2.053000" }),
+      ),
+    });
+
+    expect(main([], spawn, cli)).toBe(0);
+  });
+
+  it("reports video and audio problems together", () => {
+    const { spawn } = fakeSpawn({
+      probe: ok(probeOutput({ ...GOOD_STREAM, nb_read_frames: "60" })),
+      streams: ok(
+        streamsOutput(GOOD_VIDEO_ENTRY, { ...GOOD_AUDIO_ENTRY, codec_name: "mp3" }),
+      ),
+    });
+
+    expect(main([], spawn, cli)).toBe(1);
+    expect(stderrCodes()).toEqual([
+      "ERR_SMOKE_VIDEO_FRAME_COUNT",
+      "ERR_SMOKE_AUDIO_CODEC",
+    ]);
+  });
+
+  it.each([
+    [
+      "exits non-zero",
+      { status: 1, stdout: "", stderr: "No such file", error: undefined },
+    ],
+    ["cannot start", startFailure("EACCES")],
+  ])(
+    "reports ERR_SMOKE_PROBE_FAILED when listing the streams %s",
+    (_label, streams) => {
+      const { spawn } = fakeSpawn({ streams });
+
+      expect(main([], spawn, cli)).toBe(1);
+      expect(stderrCodes()).toEqual(["ERR_SMOKE_PROBE_FAILED"]);
+    },
+  );
+
+  it.each([
+    ["text that is not JSON", "not json"],
+    ["streams that are not a list", JSON.stringify({ streams: {} })],
+  ])("reports ERR_SMOKE_PROBE_UNREADABLE when the listing is %s", (_label, stdout) => {
+    const { spawn } = fakeSpawn({ streams: ok(stdout) });
+
+    expect(main([], spawn, cli)).toBe(1);
+    expect(stderrCodes()).toEqual(["ERR_SMOKE_PROBE_UNREADABLE"]);
   });
 });
 
