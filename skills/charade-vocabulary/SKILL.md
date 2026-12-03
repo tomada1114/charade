@@ -85,14 +85,14 @@ export const waveAction: ActionDefinition<typeof waveParams, "up"> = defineActio
 });
 ```
 
-| Kind       | Function           | Its method                                                       | Used as                                |
-| ---------- | ------------------ | ---------------------------------------------------------------- | -------------------------------------- |
-| action     | `defineAction`     | `build(clip, params)` records, returns nothing; `marks`, `moods` | `actor.do(item, { … })`                |
-| expression | `defineExpression` | `build(params)` returns face channels                            | `actor.express(item)`, or `mood: item` |
-| prop       | `defineProp`       | `draw(ctx, params, moment)`                                      | `row.prop(item, { … })`                |
-| backdrop   | `defineBackdrop`   | `draw(ctx, params, moment)`                                      | `row.backdrop(item, { … })`            |
-| effect     | `defineEffect`     | `draw(ctx, params, moment)`                                      | `row.effect(item, { … })`              |
-| sound      | `defineSound`      | `length(params)` in seconds; `synthesize(s, params, moment)`     | `row.sound(item, { … })`               |
+| Kind       | Function           | Its method                                                           | Used as                                |
+| ---------- | ------------------ | -------------------------------------------------------------------- | -------------------------------------- |
+| action     | `defineAction`     | `build(clip, params)` records, returns nothing; `marks`, `moods`     | `actor.do(item, { … })`                |
+| expression | `defineExpression` | `build(params)` returns face channels                                | `actor.express(item)`, or `mood: item` |
+| prop       | `defineProp`       | `draw(ctx, params, moment)`                                          | `row.prop(item, { … })`                |
+| backdrop   | `defineBackdrop`   | `draw(ctx, params, moment)`                                          | `row.backdrop(item, { … })`            |
+| effect     | `defineEffect`     | `draw(ctx, params, moment)`; optional `sounds(clip, params, moment)` | `row.effect(item, { … })`              |
+| sound      | `defineSound`      | `length(params)` in seconds; `synthesize(s, params, moment)`         | `row.sound(item, { … })`               |
 
 - `name` is what the catalog and findings print, unique within its kind across the files
   loaded together. `description` is all the next agent has to decide whether and how to
@@ -122,14 +122,22 @@ A key without `default` is required. Every key has a `doc` line.
 | `prop`    | no `default`; actions only       | the handle `row.prop` returned |
 
 A parameter may not be named `at`, `duration`, `mood`, `blend` or `mode`, nor an
-effect's `on` or a sound's `volume`: a scene passes those in the same bag. A default
-must be a value the parameter allows. `define…` checks both when it runs; the types do
-not.
+effect's `on`, nor an action's, an effect's or a sound's `volume`: a scene passes those
+in the same bag. A default must be a value the parameter allows. `define…` checks both
+when it runs; the types do not.
 
 ### An action's build
 
 - `clip` has the actor's `pose`, `reach`, `drive`, `cycle` and `wait`, with time 0 at
   the action's start, and `clip.mark(name, t)` for each mark listed in `marks`.
+- A sound the action makes is `clip.sound(item, { …params, at, duration, volume })`,
+  taking what `row.sound` takes with `at` in the action's time (its start without one).
+  It moves no cursor and lands on the actor's row. Time it to a mark, as `throw` plays
+  `whoosh` at `release`, and say in the description which sound plays and when. The
+  scene's `volume` on `a.do` multiplies every sound the action makes, and `0` mutes
+  them. A built-in names its sounds by string, never by definition, so the timeline
+  keeps no function and a scene of built-ins serialises without loss; an item of your
+  own may pass its own `defineSound` definition.
 - Motion that repeats for as long as the action lasts, such as breathing, is
   `clip.cycle(keys, { period })`: keyed values, eased from one key to the next and round
   again. Without a `duration` it runs to the end of the scene, as the action then does.
@@ -189,6 +197,12 @@ it.
   face rather than on it. What repeats runs on `moment.t`, so it starts with the effect
   with or without a duration; what is scattered takes `moment.random.float(i)`, one `i`
   for each thing and each repeat, so no frame depends on another.
+- An effect that makes a sound adds `sounds(clip, params, moment)` beside `draw`. It
+  runs once, when the scene records the effect, never per frame: `clip` has only
+  `sound`, with `at` counted from the effect's start, and `moment.duration` is the
+  effect's duration, `Infinity` when it is open-ended, where a sound at an infinite time
+  is left out. Play it once, as `impact` plays `thud` at 0, not once per repeat. The
+  scene's `volume` on `row.effect` multiplies it, and `0` mutes it.
 
 ### A sound's synthesize
 
