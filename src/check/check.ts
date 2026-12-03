@@ -34,6 +34,7 @@ import {
 import { type CheckReport, type Finding, FINDING_CAP } from "./findings.js";
 import { readFinding, valueOf, watchReads } from "./reads.js";
 import { RecordingContext } from "./recorder.js";
+import { checkSounds, type SoundReport } from "./sounds.js";
 
 /**
  * The box a label or a bubble's text occupies at one frame, in its row's units: `x`
@@ -79,6 +80,8 @@ export interface CheckResult {
   readonly findings: readonly Finding[];
   /** Whether findings past the cap were dropped, while authoring or here. */
   readonly truncated: boolean;
+  /** The scene's sounds that synthesised, in time order: the cue list. */
+  readonly sounds: readonly SoundReport[];
 }
 
 /** The index of a scene's last frame, or `undefined` when it has no countable length. */
@@ -472,6 +475,9 @@ function violationsAt(
             );
           });
         }
+      } else if (track.kind === "sound") {
+        // A sound is synthesised once for the whole scene, not at each frame.
+        continue;
       } else if (track.kind === "prop") {
         // A held prop composes its holder's pose, which calls the holder's functions.
         // Their reads are the holder's, which its own track already reports.
@@ -549,11 +555,21 @@ export function checkScene(scene: Scene, options: CheckOptions = {}): CheckResul
       frames: [run.first, run.last],
     };
   });
-  const all = [...scene.findings, ...(options.environment ?? []), ...computed];
+  const sounds =
+    lastFrame === undefined
+      ? { findings: [], sounds: [] }
+      : checkSounds(timeline, lastFrame + 1);
+  const all = [
+    ...scene.findings,
+    ...(options.environment ?? []),
+    ...computed,
+    ...sounds.findings,
+  ];
   const kept = capped(all);
   return {
     findings: kept,
     truncated: scene.truncated || kept.length < all.length,
+    sounds: sounds.sounds,
   };
 }
 

@@ -14,6 +14,16 @@
  * @packageDocumentation
  */
 
+export type {
+  NoiseColor,
+  NoiseOptions,
+  PartialsOptions,
+  SoundContext,
+  ToneCurve,
+  ToneOptions,
+  Vibrato,
+  Waveform,
+} from "./audio/context.js";
 export {
   checkReport,
   COULD_NOT_RUN,
@@ -61,6 +71,7 @@ export {
   defineEffect,
   defineExpression,
   defineProp,
+  defineSound,
 } from "./scene/define.js";
 export type {
   ActionDefinition,
@@ -75,6 +86,8 @@ export type {
   FaceChannels,
   NoParams,
   PropDefinition,
+  SoundDefinition,
+  SoundInput,
 } from "./scene/define.js";
 export {
   builtinActions,
@@ -82,6 +95,7 @@ export {
   builtinEffects,
   builtinExpressions,
   builtinProps,
+  builtinSounds,
 } from "./scene/builtins.js";
 export type {
   BuiltinActions,
@@ -90,6 +104,7 @@ export type {
   BuiltinExpressions,
   BuiltinName,
   BuiltinProps,
+  BuiltinSounds,
 } from "./scene/builtins.js";
 export type {
   ActionOptions,
@@ -117,6 +132,7 @@ export type {
   ReachOptions,
   Row,
   SayOptions,
+  SoundOptions,
   Span,
   Stage,
 } from "./scene/handles.js";

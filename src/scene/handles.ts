@@ -9,6 +9,7 @@ import type {
   BuiltinEffects,
   BuiltinExpressions,
   BuiltinProps,
+  BuiltinSounds,
 } from "./builtins.js";
 import type {
   ActionDefinition,
@@ -16,6 +17,7 @@ import type {
   EffectDefinition,
   ExpressionDefinition,
   PropDefinition,
+  SoundDefinition,
 } from "./define.js";
 import type { ItemArgs, ParamSpec } from "./params.js";
 
@@ -448,6 +450,26 @@ export interface ItemOptions {
 }
 
 /**
+ * Options of `row.sound`, in the same bag as the sound's parameters.
+ *
+ * @public
+ */
+export interface SoundOptions {
+  /** Absolute scene time the sound starts at, in seconds. Defaults to 0. */
+  readonly at?: number;
+  /**
+   * Cuts the sound short after this many seconds, with a 10 ms fade at the cut. It
+   * cannot lengthen the sound. At least one sample, 1/48000 s.
+   */
+  readonly duration?: number;
+  /**
+   * Linear gain, 0 to 2. Defaults to 1. At 0 the sound is still recorded and plays
+   * silence.
+   */
+  readonly volume?: number;
+}
+
+/**
  * A part of an actor an effect can be on: the centre of the head, the pelvis, a hand,
  * or a foot (its ankle point).
  *
@@ -777,6 +799,33 @@ export interface Row {
     name: N,
     ...options: BuiltinEffects[N] extends EffectDefinition<infer P>
       ? ItemArgs<P, EffectOptions>
+      : never
+  ): Span;
+  /**
+   * Play a sound, given as its definition. Without `at` it starts at 0: a sound has
+   * no cursor.
+   *
+   * @param sound - The sound's definition.
+   * @param options - The sound's parameters, when it starts, where it is cut and how
+   *   loud it is.
+   * @returns When the sound plays; it lengthens the scene like any bounded call.
+   */
+  sound<P extends ParamSpec>(
+    sound: SoundDefinition<P>,
+    ...options: ItemArgs<P, SoundOptions>
+  ): Span;
+  /**
+   * Play a built-in sound, given by name. Without `at` it starts at 0.
+   *
+   * @param name - The built-in sound's name.
+   * @param options - The sound's parameters, when it starts, where it is cut and how
+   *   loud it is.
+   * @returns When the sound plays.
+   */
+  sound<N extends BuiltinName<BuiltinSounds>>(
+    name: N,
+    ...options: BuiltinSounds[N] extends SoundDefinition<infer P>
+      ? ItemArgs<P, SoundOptions>
       : never
   ): Span;
 }

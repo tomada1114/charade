@@ -19,6 +19,7 @@ import {
   defineBackdrop,
   defineExpression,
   defineProp,
+  defineSound,
   type Definition,
   type PropDefinition,
 } from "../src/index.js";
@@ -602,6 +603,16 @@ describe("definitionsFrom", () => {
       draw: () => undefined,
     });
     expect(definitionsFrom({ sky, brokenExpression })).toEqual([brokenExpression, sky]);
+  });
+
+  it("leaves a sound definition out of the catalog", () => {
+    const beep = defineSound({
+      name: "beep",
+      description: "A beep.",
+      length: () => 0.1,
+      synthesize: () => undefined,
+    });
+    expect(definitionsFrom({ pebbleProp, beep })).toEqual([pebbleProp]);
   });
 
   it.each([

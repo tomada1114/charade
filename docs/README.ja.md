@@ -114,6 +114,29 @@ npx charade render idea.ts   # idea.mp4
 `npx charade catalog`
 で組み込みの動作・表情・小道具・背景・エフェクトとそのパラメータを一覧できます。シーンの書き方は[リファレンス（英語）](reference.md)にあります。
 
+### 効果音
+
+シーンでは短い効果音を鳴らせます。音はコードで合成するので、音声ファイルを探したりライセンスを確かめたりする必要はありません。組み込みは
+`pop`、`whoosh`、`thud`、`ding`、`sparkle` の 5 つで、どれも `at`
+の時刻に始まり、それぞれの長さだけ鳴ります。
+
+```ts
+import { scene } from "charade";
+
+export default scene((stage) => {
+  const hero = stage.actor({ name: "hero" });
+  hero.do("think");
+  const idea = hero.do("cheer", { mood: "happy" });
+  stage.sound("ding", { at: idea.marks.up, volume: 0.8 });
+});
+```
+
+`npx charade check`
+の出力の最後には、音ごとに時刻・コマ番号・ピーク音量を 1 行ずつ並べた一覧（キューリスト）が付き、同時に鳴る音が割れるときは警告が出ます。`render`
+は音を AAC（48
+kHz、モノラル）にまとめて書き出し、音のないシーンは無音のままです。自分の音は
+`defineSound` で作り、`synthesize` の中で `tone`・`noise`・`partials` を呼びます。
+
 ## コマンド
 
 | コマンド                                | 内容                                                      | ffmpeg |

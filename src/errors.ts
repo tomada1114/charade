@@ -171,7 +171,14 @@ export class SceneClosedError extends CharadeError {
  *
  * @public
  */
-export type ItemKind = "action" | "expression" | "prop" | "backdrop" | "effect";
+export type ItemKind =
+  "action" | "expression" | "prop" | "backdrop" | "effect" | "sound";
+
+/** The names one kind's options take beyond the shared ones. */
+const TAKEN_BY_KIND: Partial<Record<ItemKind, string>> = {
+  effect: ", and so is on",
+  sound: ", and so is volume",
+};
 
 /**
  * A definition declared a parameter whose name the call's options already use.
@@ -207,7 +214,7 @@ export class ReservedParameterError extends CharadeError {
    */
   constructor(kind: ItemKind, path: string, options?: ErrorOptions) {
     super(
-      `The ${kind} declares ${path}, a name its options use; at, duration, mood, blend and mode are taken.`,
+      `The ${kind} declares ${path}, a name its options use; at, duration, mood, blend and mode are taken${TAKEN_BY_KIND[kind] ?? ""}.`,
       options,
     );
     this.kind = kind;

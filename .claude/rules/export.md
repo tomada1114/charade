@@ -150,6 +150,25 @@ stay free of Node-only modules.
   18 keeps thin lines on flat paper free of ringing; file size is not what this competes
   on); `-movflags +faststart` (plays before it is fully read, as a preview does);
   `-f mp4 -y <partial>` (the explicit container, since the name ends in `.partial`).
+- A scene with at least one sound also has an audio track. The mixed track
+  (`.claude/rules/audio.md`) is written as a WAV to `.<output name>.<12 hex>.audio.wav`
+  in the output's folder, beside the partial file and with its guarantees: an exclusive
+  open, closed before ffmpeg starts, removed on success, on failure and synchronously on
+  SIGINT, SIGTERM and SIGHUP. The audio is a second input, so the video stays on stdin:
+  `-an` is replaced by `-i <wav> -map 0:v -map 1:a -c:a aac -b:a 192k`. ffmpeg's own
+  `aac` encoder is in every build, and 192 kb/s keeps a synthesised click's onset clean.
+  A scene without sounds keeps today's argument list byte for byte, `-an` included.
+- That list was spiked with ffmpeg 9.0.2 on macOS, Node 24.22.1, 2026-12-03, at 30, 7
+  and 60 fps: rawvideo on stdin beside a float WAV encodes, `-progress` still counts
+  `d × fps + 1` frames, both streams start at 0, the audio lasts as long as the video
+  within one AAC frame (1024 samples; 2.142854 s against 2.142857 s at 7 fps), and a
+  decoded burst starts on the sample it was written at, so AAC priming does not shift a
+  sound. Only that build was spiked; `render:smoke` checks codec, rate, channels and
+  duration on CI's ffmpeg, not the onset.
+- When the scene has sounds, the `-encoders` listing must also hold an audio encoder
+  line named `aac` (not `aac_at` or `libfdk_aac`); without it the run is
+  `ERR_ENV_NO_AAC`, exit 2, with the same install `fix` as libx264. A scene without
+  sounds does not look.
 - After the frames: ffmpeg not taking every frame (a stdin error, an exit before the
   last frame) is `ERR_RENDER_ENCODER_CLOSED`; every frame taken and a non-zero exit
   `ERR_RENDER_ENCODER_FAILED`; exit 0 with fewer frames sent or reported than the scene
@@ -335,8 +354,11 @@ stay free of Node-only modules.
   boundary a mock is allowed at, and keeps the logic inside coverage.
 - A real-ffmpeg smoke path is a package script outside vitest (`pnpm run render:smoke`,
   `scripts/render-smoke.mjs`): it renders a sample and asserts codec, pixel format, size
-  and frame count with `ffprobe`, and fails with a code when ffmpeg is absent. It runs
-  in CI, in the `render-smoke` job that installs ffmpeg, not in `pnpm check`. It is not
-  a vitest test, because a test may not be skipped and most machines have no ffmpeg.
+  and frame count with `ffprobe`, and fails with a code when ffmpeg is absent. The
+  sample has a sound, so it also asserts an AAC stream at 48 kHz, mono, as long as the
+  video within one AAC frame (1024 samples); the silent argument list differs only by
+  `-an`, which the encoder tests pin. It runs in CI, in the `render-smoke` job that
+  installs ffmpeg, not in `pnpm check`. It is not a vitest test, because a test may not
+  be skipped and most machines have no ffmpeg.
 - The empty-folder proof belongs in the package smoke check, which already installs the
   tarball into an empty consumer.

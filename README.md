@@ -215,6 +215,28 @@ npx charade render idea.ts   # idea.mp4
 `npx charade catalog` lists every built-in action, expression, prop, backdrop and effect
 with its parameters. The [reference](docs/reference.md) explains how a scene is written.
 
+### Sound
+
+A scene can play short sound effects, synthesised in code: there are no audio files to
+find or license. Five are built in, `pop`, `whoosh`, `thud`, `ding` and `sparkle`, and
+each starts at `at` and plays for its own length:
+
+```ts
+import { scene } from "charade";
+
+export default scene((stage) => {
+  const hero = stage.actor({ name: "hero" });
+  hero.do("think");
+  const idea = hero.do("cheer", { mood: "happy" });
+  stage.sound("ding", { at: idea.marks.up, volume: 0.8 });
+});
+```
+
+`npx charade check` ends with the cue list, one line per sound with its time, frame and
+peak level, and warns when sounds played together would distort. `render` mixes them
+into an AAC track (48 kHz, mono); a scene without sounds stays silent. A sound of your
+own is a `defineSound` with a `synthesize` that calls `tone`, `noise` and `partials`.
+
 ## Commands
 
 | Command                                 | Does                                                     | Needs ffmpeg |

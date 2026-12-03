@@ -353,7 +353,7 @@ describe("check", () => {
       exitCode: 1,
     },
   ])(
-    "prints { version, ok, findings, summary } with ok $ok for $label",
+    "prints { version, ok, findings, summary, sounds } with ok $ok for $label",
     async ({ built: given, flags, ok, exitCode }) => {
       const result = await runCli(
         ["check", "s.ts", "--json", ...flags],
@@ -362,7 +362,13 @@ describe("check", () => {
       expect(result.exitCode).toBe(exitCode);
       parseOne(result.stdout);
       const report = JSON.parse(result.stdout) as Report;
-      expect(Object.keys(report)).toEqual(["version", "ok", "findings", "summary"]);
+      expect(Object.keys(report)).toEqual([
+        "version",
+        "ok",
+        "findings",
+        "summary",
+        "sounds",
+      ]);
       expect(report.version).toBe(1);
       expect(report.ok).toBe(ok);
       expect(report.summary).toEqual({
@@ -383,6 +389,46 @@ describe("check", () => {
       code: "ERR_CHECK_JOINT_LIMIT",
       joint: "kneeR",
       frames: [36, 44],
+    });
+  });
+
+  describe("a scene with sounds", () => {
+    const sounding = scene({ duration: 2 }, (stage) => {
+      stage.actor().pose({ spine: 0.2 }, { duration: 1 });
+      stage.sound("whoosh", { at: 1.2 });
+    });
+
+    it("prints the cue list after the count", async () => {
+      const result = await runCli(["check", "s.ts"], loading(sounding));
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toMatch(
+        /^0 errors, 0 warnings\n\nsounds:\n {2}1\.200 s {2}frame 36 {2}♪ whoosh {2}row0\/sound\/whoosh\/0 {2}0\.300 s {2}peak -\d+\.\d dBFS\n$/u,
+      );
+    });
+
+    it("prints the cue list after the state under --at", async () => {
+      const result = await runCli(["check", "s.ts", "--at", "1"], loading(sounding));
+      expect(result.stdout).toMatch(/\nstate at 1 s \(frame 30\)\n[^]*\nsounds:\n/u);
+    });
+
+    it("lists the sounds in the JSON document", async () => {
+      const result = await runCli(["check", "s.ts", "--json"], loading(sounding));
+      const report = JSON.parse(result.stdout) as Report & { sounds: unknown[] };
+      expect(report.sounds).toEqual([
+        expect.objectContaining({
+          id: "row0/sound/whoosh/0",
+          name: "whoosh",
+          start: 1.2,
+          end: 1.5,
+          startFrame: 36,
+          endFrame: 44,
+        }),
+      ]);
+    });
+
+    it("lists no sounds for a scene without any", async () => {
+      const result = await runCli(["check", "s.ts", "--json"], loading(clean));
+      expect((JSON.parse(result.stdout) as { sounds: unknown }).sounds).toEqual([]);
     });
   });
 

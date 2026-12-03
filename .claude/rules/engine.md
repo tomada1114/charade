@@ -78,10 +78,11 @@ recorded sample is written against; changing any of it changes all of them at on
   `Row.backdrop` and `Row.effect`, the handles `Clip` (what an action's `build` records
   on) and `Prop`, and the option types `ActionOptions`, `ExpressOptions`, `ItemOptions`,
   `EffectOptions` (with `EffectAnchor` and `AnchorPart`), `PlaceOptions`, `HoldOptions`
-  and `MoveOptions`; `.claude/rules/vocabulary.md` holds how they behave. Handles are
-  interfaces an author is handed and never implements, so a later issue adds a method as
-  a minor change. `row.actor` and `row.draw` take an options bag rather than a
-  positional name, so placement and layering can be added the same way.
+  and `MoveOptions`, and sound adds `Row.sound` with `SoundOptions`;
+  `.claude/rules/vocabulary.md` holds how they behave. Handles are interfaces an author
+  is handed and never implements, so a later issue adds a method as a minor change.
+  `row.actor` and `row.draw` take an options bag rather than a positional name, so
+  placement and layering can be added the same way.
 - An id is `row<i>` for a row and `row<i>/<kind>/<name>/<occurrence>` for an item; an
   actor's default name is `actor`, a drawing's is `draw` and a label's is `label`. An
   actor's speech bubbles are one item of kind `bubble`, named after the actor.
@@ -152,6 +153,11 @@ recorded sample is written against; changing any of it changes all of them at on
   on the same actor replaces an earlier one still showing: one head, one bubble. A label
   has no cursor, like a drawing: without `at` it starts at 0 and without a `duration` it
   is open-ended. `Clip` has no `say`; an action does not speak.
+- A sound (`row.sound`) has no cursor either: without `at` it starts at 0. Its segment
+  always has an end, `at` plus its length or the shorter `duration`, so it lengthens the
+  scene like any bounded segment, a sound starting on the last frame included, by the
+  rule above and with no special case. Nothing in a frame reads a sound track: drawing,
+  the state description and every check but the sound check skip it.
 - `Span` is generic in its mark names, `Span<Marks extends string = never>`, so an
   action can return `Span<"release">` later without a break; the calls of this layer
   state no marks. An open-ended call's `end` and `duration` are `Infinity`.
@@ -437,10 +443,10 @@ change to the shape raises the version.
   `name` and `occurrence`, `size`, `width`), or `prop`, `backdrop` and `effect` (name,
   definition or `null`, resolved params; an effect also `on`, which is `null`, a point
   `x`, `y`, or the actor's track `name` and `occurrence` with the `part` and the
-  `offset`). An action records its clip's calls on the actor's track as ordinary
-  segments, and an expression records a `pose`. These live in
-  `src/timeline/segments.ts`. Nothing is released yet, so this shape is still JSON
-  version 1.
+  `offset`), or `sound` (name, definition or `null`, resolved params, `volume`). An
+  action records its clip's calls on the actor's track as ordinary segments, and an
+  expression records a `pose`. These live in `src/timeline/segments.ts`. Nothing is
+  released yet, so this shape is still JSON version 1.
 
 ## The drawing interface
 

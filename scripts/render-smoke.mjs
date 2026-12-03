@@ -22,10 +22,11 @@ const USAGE = `Usage: pnpm run render:smoke
 
 Builds the package, renders a sample scene with dist/cli.js and a real ffmpeg,
 and checks the video with ffprobe: H.264, yuv420p, the scene's size, and
-duration × fps + 1 frames. Takes no options.
+duration × fps + 1 frames, then its audio: AAC, 48 kHz, mono, as long as the
+video within one AAC frame. Takes no options.
 
 Exit codes:
-  0  the video has the expected codec, pixel format, size and frame count
+  0  the video has the expected codec, pixel format, size, frame count and audio
   1  a tool is missing, the render failed, or the video differs
   2  the arguments were wrong`;
 
@@ -180,8 +181,13 @@ export function requireTool(spawn, tool) {
   }
 }
 
+/** When the sample's one sound starts, in seconds: it rings past the end, so it is cut. */
+const SAMPLE_SOUND_AT = 1.5;
+
 /**
- * The sample scene's source. Erasable syntax only, as a user's scene would be.
+ * The sample scene's source. Erasable syntax only, as a user's scene would be. It has a
+ * sound, so the render maps a WAV in as AAC; without one the arguments are the same
+ * but for `-an`, which the encoder tests pin.
  *
  * @returns {string}
  */
@@ -190,8 +196,156 @@ export function sampleSceneSource() {
 
 export default scene(${JSON.stringify(SAMPLE)}, (stage) => {
   stage.row(0).actor({ name: "hero" });
+  stage.row(0).sound("ding", { at: ${String(SAMPLE_SOUND_AT)} });
 });
 `;
+}
+
+/** One AAC frame at 48 kHz: the most the audio may differ from the video in length. */
+export const AAC_FRAME_SECONDS = 1024 / 48_000;
+
+/**
+ * @typedef {object} AudioStream
+ * @property {string | undefined} codec
+ * @property {number | undefined} sampleRate
+ * @property {number | undefined} channels
+ * @property {number | undefined} duration - Seconds.
+ * @property {number | undefined} videoDuration - Seconds, of the video stream.
+ */
+
+/**
+ * A number ffprobe printed as a decimal string, or `undefined`.
+ *
+ * @param {unknown} value - The field.
+ * @returns {number | undefined}
+ */
+function decimal(value) {
+  return typeof value === "string" && /^\d+(\.\d+)?$/.test(value)
+    ? Number(value)
+    : undefined;
+}
+
+/**
+ * Read the audio stream and both streams' durations out of `ffprobe -of json`.
+ *
+ * @param {string} text - ffprobe's stdout.
+ * @returns {AudioStream}
+ * @throws {RenderSmokeError} `ERR_SMOKE_PROBE_UNREADABLE` when there are no streams.
+ */
+export function readAudioProbe(text) {
+  /** @type {unknown} */
+  let parsed;
+  try {
+    parsed = parseJson(text);
+  } catch {
+    parsed = undefined;
+  }
+  const streams = readKey(parsed, "streams");
+  if (!Array.isArray(streams)) {
+    throw new RenderSmokeError("ERR_SMOKE_PROBE_UNREADABLE", {
+      what: "ffprobe printed no streams.",
+      expected: '{ "streams": [ { "codec_type": … } ] }',
+      actual: excerpt(text),
+      next: "run the ffprobe command in Subject by hand on a rendered video.",
+    });
+  }
+  /** @type {(type: string) => unknown} */
+  const ofType = (type) =>
+    streams.find((stream) => readString(stream, "codec_type") === type);
+  const audio = ofType("audio");
+  const channels = readKey(audio, "channels");
+  return {
+    codec: readString(audio, "codec_name"),
+    sampleRate: decimal(readKey(audio, "sample_rate")),
+    channels: typeof channels === "number" ? channels : undefined,
+    duration: decimal(readKey(audio, "duration")),
+    videoDuration: decimal(readKey(ofType("video"), "duration")),
+  };
+}
+
+/**
+ * Compare a probed audio stream with what render promises for a scene with sounds.
+ *
+ * @param {AudioStream} audio - What ffprobe reported.
+ * @returns {RenderSmokeError[]} One error per property that differs; empty on a pass.
+ */
+export function verifyAudio(audio) {
+  const next =
+    "compare the audio arguments in src/export/video.ts with " +
+    ".claude/rules/export.md § Encoding, then rerun `pnpm run render:smoke`.";
+  /** @type {RenderSmokeError[]} */
+  const problems = [];
+  if (audio.codec !== "aac") {
+    problems.push(
+      new RenderSmokeError("ERR_SMOKE_AUDIO_CODEC", {
+        what: "The rendered video has no AAC audio stream.",
+        expected: "aac",
+        actual: String(audio.codec),
+        next,
+      }),
+    );
+  }
+  if (audio.sampleRate !== 48_000 || audio.channels !== 1) {
+    problems.push(
+      new RenderSmokeError("ERR_SMOKE_AUDIO_FORMAT", {
+        what: "The rendered audio is not 48 kHz mono.",
+        expected: "48000 Hz, 1 channel",
+        actual: `${String(audio.sampleRate)} Hz, ${String(audio.channels)} channels`,
+        next,
+      }),
+    );
+  }
+  if (
+    audio.duration === undefined ||
+    audio.videoDuration === undefined ||
+    Math.abs(audio.duration - audio.videoDuration) > AAC_FRAME_SECONDS
+  ) {
+    problems.push(
+      new RenderSmokeError("ERR_SMOKE_AUDIO_DURATION", {
+        what: "The rendered audio is not as long as the video, within one AAC frame.",
+        expected: `${String(audio.videoDuration)} s ± ${AAC_FRAME_SECONDS.toFixed(4)} s`,
+        actual: `${String(audio.duration)} s`,
+        next,
+      }),
+    );
+  }
+  return problems;
+}
+
+/**
+ * Probe the audio stream and both durations of `file` in `directory`.
+ *
+ * @param {Spawn} spawn - The subprocess boundary.
+ * @param {string} directory - The folder the video is in.
+ * @param {string} file - The video's path.
+ * @returns {AudioStream}
+ * @throws {RenderSmokeError} When ffprobe fails.
+ */
+export function probeAudio(spawn, directory, file) {
+  const args = [
+    "-v",
+    "error",
+    "-show_entries",
+    "stream=codec_type,codec_name,sample_rate,channels,duration",
+    "-of",
+    "json",
+    file,
+  ];
+  console.log("render-smoke: ffprobe -show_entries stream=… sample.mp4");
+  const probe = spawn("ffprobe", args, { cwd: directory, env: process.env });
+  if (probe.error !== undefined || probe.status !== 0) {
+    throw new RenderSmokeError("ERR_SMOKE_PROBE_FAILED", {
+      what: "ffprobe could not read the rendered video's streams.",
+      subject: `ffprobe ${args.slice(0, -1).join(" ")} sample.mp4`,
+      expected: "exit 0",
+      actual:
+        probe.error === undefined
+          ? `exit ${String(probe.status)}\n${excerpt(probe.stderr)}`
+          : probe.error.message,
+      next: "check that render wrote sample.mp4, then rerun `pnpm run render:smoke`.",
+    });
+  }
+  return readAudioProbe(probe.stdout);
 }
 
 /**
@@ -399,13 +553,16 @@ export function main(
 
     directory = mkdtempSync(path.join(tmpdir(), "charade-render-smoke-"));
     const problems = verifyStream(renderAndProbe(spawn, cli, directory));
+    problems.push(
+      ...verifyAudio(probeAudio(spawn, directory, path.join(directory, "sample.mp4"))),
+    );
     if (problems.length > 0) {
       console.error(problems.map((problem) => problem.message).join("\n\n"));
       return 1;
     }
     const frames = SAMPLE.duration * SAMPLE.fps + 1;
     console.log(
-      `render-smoke: ok — h264, yuv420p, ${String(SAMPLE.width)}x${String(SAMPLE.height)}, ${String(frames)} frames`,
+      `render-smoke: ok — h264, yuv420p, ${String(SAMPLE.width)}x${String(SAMPLE.height)}, ${String(frames)} frames; aac, 48 kHz, mono, as long as the video`,
     );
     return 0;
   } catch (error) {

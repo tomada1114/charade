@@ -43,11 +43,12 @@
 - Two Agent Skills: one to make a scene, one to add vocabulary (§3.9)
 - A flow for adding vocabulary that verifies itself (§3.10)
 - README that opens with a video and the scene code that produced it (§3.11)
+- Sound effects synthesised in code: built-in sounds and a `defineSound` of one's own,
+  placed in time on a row, mixed as a plain sum, listed by `check` and encoded by
+  `render` as AAC. No audio file is ever an input.
 
 ### Later
 
-- Sound effects (self-made WAV assets, placement and mix only) — after the first
-  release; pulled forward when a README video needs sound to land.
 - Interaction between actors (touching, handing over, reacting to each other) and more
   than one actor in a row — after the first release.
 - More effects beyond the first four.
@@ -163,7 +164,7 @@
 
 | Command                                         | Does                                                                  | Needs ffmpeg |
 | ----------------------------------------------- | --------------------------------------------------------------------- | ------------ |
-| `charade render <scene.ts>`                     | writes an MP4 (H.264, yuv420p)                                        | yes          |
+| `charade render <scene.ts>`                     | writes an MP4 (H.264, yuv420p; AAC when the scene has sounds)         | yes          |
 | `charade check <scene.ts>`                      | reports problems, each with how to fix it                             | no           |
 | `charade frame <scene.ts> --at <time or frame>` | writes one PNG                                                        | no           |
 | `charade sheet <scene.ts>`                      | writes a contact sheet PNG of frames across the scene                 | no           |
@@ -247,7 +248,7 @@ Four ways for an agent to see what it made, since it cannot watch a video:
 - **Dependencies:** skia-canvas is the only run-time dependency. It installs under the
   template's supply-chain policy unchanged (no install script; a prebuilt binary arrives
   as an optional dependency), so no install-script exception is needed.
-- **Licences:** code MIT; assets (character, props, backdrops, later sounds) CC0 and
+- **Licences:** code MIT; assets (character, props, backdrops, sounds) CC0 and
   self-made.
 - **Errors:** every problem an agent can cause says what is wrong, where, and how to fix
   it. `code` is the contract.
