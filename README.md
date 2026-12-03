@@ -212,8 +212,9 @@ npx charade sheet idea.ts    # idea.sheet.png: frames across the scene
 npx charade render idea.ts   # idea.mp4
 ```
 
-`npx charade catalog` lists every built-in action, expression, prop, backdrop and effect
-with its parameters. The [reference](docs/reference.md) explains how a scene is written.
+`npx charade catalog` lists every built-in action, expression, prop, backdrop, effect
+and sound with its parameters. The [reference](docs/reference.md) explains how a scene
+is written.
 
 ### Sound
 
@@ -233,9 +234,12 @@ export default scene((stage) => {
 ```
 
 `npx charade check` ends with the cue list, one line per sound with its time, frame and
-peak level, and warns when sounds played together would distort. `render` mixes them
-into an AAC track (48 kHz, mono); a scene without sounds stays silent. A sound of your
-own is a `defineSound` with a `synthesize` that calls `tone`, `noise` and `partials`.
+peak level, and warns when sounds played together would distort. An agent cannot hear,
+so `npx charade catalog --images` also draws each sound as a picture,
+`sound.<name>.png`: its waveform over its spectrogram, with a tick at every frame.
+`render` mixes them into an AAC track (48 kHz, mono); a scene without sounds stays
+silent. A sound of your own is a `defineSound` with a `synthesize` that calls `tone`,
+`noise` and `partials`.
 
 ## Commands
 

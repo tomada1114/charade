@@ -13,9 +13,9 @@ description: >
 # Making a charade scene
 
 **Owns:** going from an idea to a rendered MP4: the loop, the scene file, how to look at
-what you made. **Does not own:** writing a reusable action, expression, prop, backdrop
-or effect of your own (`charade-vocabulary`); the list of what is installed, which only
-`charade catalog` knows.
+what you made. **Does not own:** writing a reusable action, expression, prop, backdrop,
+effect or sound of your own (`charade-vocabulary`); the list of what is installed, which
+only `charade catalog` knows.
 
 You cannot watch the video. The check images are your eyes, so the loop below is the
 work, and a scene nobody looked at is not finished.
@@ -32,11 +32,12 @@ work, and a scene nobody looked at is not finished.
 ## The loop
 
 1. **Read the vocabulary.** Run `npx charade catalog` and read all of it, every time: it
-   lists the actions, expressions, props, backdrops and effects of the installed version
-   with their parameters, marks and moods, then the rig (joints, limits, effectors, face
-   channels, conventions). Never write a name or a parameter from memory.
-   `npx charade catalog <name>` shows one item; `npx charade catalog --images` writes a
-   sample image of each into `charade-catalog/`. Open the ones you plan to use.
+   lists the actions, expressions, props, backdrops, effects and sounds of the installed
+   version with their parameters, marks, moods and a sound's `length:`, then the rig
+   (joints, limits, effectors, face channels, conventions). Never write a name or a
+   parameter from memory. `npx charade catalog <name>` shows one item;
+   `npx charade catalog --images` writes a sample image of each into `charade-catalog/`.
+   Open the ones you plan to use.
 2. **Plan the acting** as beats before writing code (see Acting).
 3. **Write the scene** as one file, such as `idea.ts` (see The scene file).
 4. **Check:** `npx charade check idea.ts`. Each finding has a `fix:` line; do what it
@@ -162,6 +163,29 @@ for a reading time, and `drawText(ctx, text, { x, y, size })`, imported from `ch
 inside a depth 4 drawing. Any language works; `check` warns when no font for it is
 installed, when text is too small to read, and when it leaves the row.
 
+### Sound
+
+A sound is `row.sound(name, { …params, at, duration, volume })`: it starts at `at`,
+plays for its own length (the catalog's `length:` line), `duration` only cuts it short,
+and `volume` is a linear gain from 0 to 2. Which sounds exist is the catalog's to say.
+You cannot hear, so:
+
+- Time a sound to what the picture does: a span's mark or end, as in
+  `{ at: landed.marks.contact }` or `{ at: fall.end }`, never to arithmetic on a guessed
+  time. Each sound's description says where its onset is, and so when to start it.
+- One sound per visual beat: a landing, a swing, an idea. A sound under nothing that
+  happens reads as a mistake, and two on one beat blur together.
+- Read the cue list `check` prints after the count, one line per sound with its start,
+  the frame on screen then and its peak, and compare each frame with the sheet: does a
+  landing's sound start on the frame the foot touches? `frame`, `sheet` and `check --at`
+  also list, under each row, the sounds sounding at that frame, `(started this frame)`
+  on the one it starts in.
+- `ERR_CHECK_SOUND_CLIPS` means sounds played together go past full scale: lower a
+  `volume`, or move one of them.
+- `npx charade catalog --images` writes `sound.<name>.png`: the waveform over its
+  spectrogram, louder darker, with a tick at every frame. Look at it to learn a sound's
+  shape before timing it.
+
 ## Acting
 
 - One idea per clip, 3 to 8 seconds. Write the beats first: _setup_ (who, where, the
@@ -214,5 +238,6 @@ An unknown name lists the nearest valid ones; a bad value is reported and replac
 placeholder, so one `check` run reports every mistake. Fix errors first, then decide
 each warning: `ERR_CHECK_OFF_FRAME` is fine when an exit is meant, and not when a hand
 or a thrown prop was supposed to stay in view. `ERR_CHECK_JOINT_LIMIT` on your own pose
-means an angle outside the range the catalog's `rig` lists. Match on the `ERR_…` code,
-never on the message. `check --strict` fails on warnings too.
+means an angle outside the range the catalog's `rig` lists. `ERR_CHECK_SOUND_CLIPS`
+means lower a `volume`. Match on the `ERR_…` code, never on the message.
+`check --strict` fails on warnings too.
