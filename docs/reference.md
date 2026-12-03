@@ -331,11 +331,13 @@ export default scene({ rows: 2 }, (stage) => {
 ```
 
 - `row.sound(name, options)` plays a sound effect and returns its span. The built-in
-  sounds are `pop`, `whoosh`, `thud`, `ding`, `sparkle` and `step`, each at or under −6
-  dBFS. The options are `at` (no cursor: without it the sound starts at 0), `duration`,
-  which cuts the sound short with a 10 ms fade and never lengthens it, `volume` from 0
-  to 2, and the sound's own parameters. A sound lengthens the scene like any other item.
-  `defineSound` makes your own from a `length(params)` in seconds and a
+  sounds are `pop`, `whoosh`, `thud`, `ding`, `sparkle`, `step`, `boing`, `slideUp`,
+  `slideDown`, `buzzer`, `tada`, `click`, `drip` and `gaan`, each at or under −6 dBFS.
+  `slideUp` and `slideDown` take a `length` in seconds, their own parameter: `duration`
+  still cuts them short. The options are `at` (no cursor: without it the sound starts at
+  0), `duration`, which cuts the sound short with a 10 ms fade and never lengthens it,
+  `volume` from 0 to 2, and the sound's own parameters. A sound lengthens the scene like
+  any other item. `defineSound` makes your own from a `length(params)` in seconds and a
   `synthesize(s, params, moment)` that calls the `SoundContext`'s `tone`, `noise` and
   `partials`, with times in seconds from the sound's start; `volume` is a reserved
   parameter name. Every sound is synthesised in code at 48 kHz mono: there is no audio
@@ -347,12 +349,12 @@ export default scene({ rows: 2 }, (stage) => {
   spectrogram, and `check --defs` and `catalog --defs` take a `defineSound` export as
   they take any other item.
 - Some built-ins make their own sound, and their descriptions say which and when:
-  `throw` plays `whoosh` at its mark `release`, the effects `impact`, `speedLines` and
-  `sparkle` play `thud`, `whoosh` and `sparkle` once at their start, and `walk` and
-  `run` play `step` at each foot's landing when given `footsteps: true` (default
-  `false`). `a.do` and `row.effect` take `volume`, 0 to 2, default 1, which multiplies
-  the volume of every sound the item records and is never clamped after; `volume: 0`
-  records them silent. An action of your own plays a sound with
+  `throw` plays `whoosh` at its mark `release`, the effects `impact`, `speedLines`,
+  `sparkle` and `sweat` play `thud`, `whoosh`, `sparkle` and `drip` once at their start,
+  and `walk` and `run` play `step` at each foot's landing when given `footsteps: true`
+  (default `false`). `a.do` and `row.effect` take `volume`, 0 to 2, default 1, which
+  multiplies the volume of every sound the item records and is never clamped after;
+  `volume: 0` records them silent. An action of your own plays a sound with
   `clip.sound(item, options)` in its `build`, taking what `row.sound` takes with `at`
   counted from the action's start; it moves no cursor. An effect of your own adds a
   `sounds(clip, params, moment)` method beside `draw`, which runs once when the effect
