@@ -279,14 +279,21 @@ stay free of Node-only modules.
   text, a short `use:` block says how a scene calls each kind present; then one block
   per item, `<kind> <name> — <description>`, one line per parameter
   (`<name>: <type>, default <value> | required, <min>..<max> <unit> — <doc>`, an enum's
-  values in brackets after its type), and for an action `marks:` and
-  `moods that change the body:`, `none` when empty; then `rig`. One line per parameter
-  keeps the listing short enough to read whole, which is what an agent does with it.
+  values in brackets after its type), for an action `marks:` and
+  `moods that change the body:`, `none` when empty, and for a sound `length:` after its
+  parameters, its `length` at the default parameters in seconds to three decimals
+  (`length: 0.300 s`), `unknown at the defaults` when `length` throws there, or gives no
+  positive finite number, as with a required parameter left out; then `rig`. Sounds are
+  the last kind, after effects. One line per parameter keeps the listing short enough to
+  read whole, which is what an agent does with it.
 - `--json` is `{ version, ok, items, rig, images }`. An item is
   `{ kind, name, description, params, marks, moods, sample }`: `params` is the runtime
   specification as declared, `marks` and `moods` are empty lists for a kind that has
-  none, so every item has one shape, and `sample` says whether there is one to draw.
-  `rig` is `{ joints, root, effectors, face, segments, conventions }`; a joint is
+  none, so every item has one shape, and `sample` says whether there is one to draw. An
+  item of kind `sound` adds `length`, in seconds at the default parameters to the
+  microsecond (`0.46`, not the float that `8 × 0.045 + 0.1` gives), `null` where the
+  text says `unknown`. `rig` is
+  `{ joints, root, effectors, face, segments, conventions }`; a joint is
   `{ name, parent, min, max }` with `null` limits for `pelvis`, since JSON has no
   infinity, and `conventions` is text by topic (`facing`, `angles`, `space`, `root`,
   `effectors`, `limits`).
@@ -315,9 +322,25 @@ stay free of Node-only modules.
   into an expression has arrived, the first being the resting face. A prop or a backdrop
   is the sample's first frame alone: one with a moving part shows its start state there,
   and a sample that gives it a duration has ended it by the last frame. An item without
-  a sample is listed and gets no image; `images` in the document holds
-  `{ kind, name, path }` for each one written, and the text ends with a `wrote <path>`
-  line for each. A sample that throws is `ERR_DEFINE_SAMPLE_FAILED`
+  a sample is listed and gets no image. A sound is not drawn frame by frame: its image
+  is the sample scene's mix, from 0 to the end of its last frame (`sampleTrack` and
+  `drawSoundImage` in `src/check/sound-image.ts`, pure; `writeSoundImage` in
+  `src/export/images.ts`), 1568 px wide and 628 high. The top panel, 280 px, is the
+  waveform as a min/max envelope per pixel column, full scale at its edges, with guides
+  at 0 and ±6 dBFS, the peak a built-in keeps to. The bottom panel, 280 px, is the
+  spectrogram (`.claude/rules/audio.md`) on a log axis from 50 Hz at the bottom to 16
+  kHz at the top, each row interpolated between the two bins around its frequency and
+  each window spanning the columns nearest its centre, in greys from black at 0 dB to
+  grey 240 at −90 dB and below: louder is darker, as ink on paper, and silence is a
+  light grey rather than the paper so the panel still reads as one. Under both, a time
+  axis in seconds, about ten labels across, and a short tick at every frame of the
+  sample scene's fps, so a sound's onset can be matched to a frame. A 72 px gutter on
+  the left holds the scales, in `sans-serif` as a sheet's labels are. The image is a
+  function of the samples and the fps alone, so it is the same twice in one run.
+  `catalog` does not check a sample, so a `synthesize` that throws while the image is
+  made is `ERR_DEFINE_SAMPLE_FAILED`, as a sample that throws is. `images` in the
+  document holds `{ kind, name, path }` for each one written, and the text ends with a
+  `wrote <path>` line for each. A sample that throws is `ERR_DEFINE_SAMPLE_FAILED`
   (`SampleFailedError`, internal to `src/check/catalog.ts`, carrying `kind`, `item` and
   the `cause`), exit 2. `catalog` does not check the samples; `check --defs` does.
 - `check` and `catalog` also accept a module of definitions, so a user's own vocabulary
@@ -326,11 +349,14 @@ stay free of Node-only modules.
   thing for a skill to teach. It is loaded as a scene file is (`loadDefinitions`).
 - A definitions module's items are its exports: every export, named or default, whose
   value is what a `define…` function returned (frozen, with a `kind`, a `name`, a
-  `description`, `params` and its `build` or `draw`), listed by kind and then in export
-  order (`definitionsFrom`). An item's module already exports it under its own name, so
-  a file of items is a definitions module with no second list to keep in step. Other
-  exports are passed over and a value exported twice counts once. No definition is
-  `ERR_LOAD_NO_DEFINITIONS`; two of one kind under one name is
+  `description`, `params` and its `build`, `draw`, or a sound's `synthesize` and
+  `length`), listed by kind and then in export order (`definitionsFrom`). A sound is not
+  in the public `Definition` union, so the catalog, the loader and the CLI read
+  `ItemDefinition` (`src/check/catalog.ts`, internal), which adds it; widening the
+  public union is a contract decision of its own. An item's module already exports it
+  under its own name, so a file of items is a definitions module with no second list to
+  keep in step. Other exports are passed over and a value exported twice counts once. No
+  definition is `ERR_LOAD_NO_DEFINITIONS`; two of one kind under one name is
   `ERR_LOAD_DUPLICATE_DEFINITION` (carrying `kind` and `item`).
 - With `--defs`, `catalog` lists the module's items in place of the built-ins, without
   the rig, and `--images` draws those alone: the loop of adding an item is about that
@@ -343,7 +369,9 @@ stay free of Node-only modules.
   not an item, so the report keeps each sample's findings under its item rather than in
   one flat list. `summary` counts all of them and the exit code follows it. As text each
   item is `<kind> <name>` and its report, then a `total:` line. An item without a sample
-  is the warning `ERR_DEFINE_NO_SAMPLE`, since nothing of it was checked.
+  is the warning `ERR_DEFINE_NO_SAMPLE`, since nothing of it was checked. A sound's
+  sample is checked as a scene's sounds are: synthesised, mixed, and reported with
+  `ERR_SCENE_SOUND_FAILED`, the read checks and `ERR_CHECK_SOUND_CLIPS` under its item.
 - `render` runs the checks first. Error findings stop it before the first frame;
   warnings are printed and it continues. `frame` and `sheet` never refuse: looking at
   the broken pose is the loop.

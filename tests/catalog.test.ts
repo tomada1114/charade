@@ -4,7 +4,11 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { sampleImageName, selectItems } from "../src/check/catalog.js";
+import {
+  type ItemDefinition,
+  sampleImageName,
+  selectItems,
+} from "../src/check/catalog.js";
 import { type CliOptions, type CliResult, runCli } from "../src/cli.js";
 import { definitionsFrom } from "../src/export/loader.js";
 import { createRasteriser } from "../src/export/raster.js";
@@ -15,13 +19,15 @@ import {
   builtinEffects,
   builtinExpressions,
   builtinProps,
+  builtinSounds,
   defineAction,
   defineBackdrop,
   defineExpression,
   defineProp,
   defineSound,
-  type Definition,
+  type NoParams,
   type PropDefinition,
+  type SoundDefinition,
 } from "../src/index.js";
 
 interface Item {
@@ -32,6 +38,7 @@ interface Item {
   marks: string[];
   moods: string[];
   sample: boolean;
+  length?: number | null;
 }
 
 interface Document {
@@ -153,8 +160,36 @@ const brokenExpression = defineExpression({
   },
 });
 
+const beepParams = {
+  pitch: { type: "number", default: 2, min: 1, max: 4, doc: "How high." },
+} as const;
+
+/** A sound with a sample, whose length follows its parameter. */
+const beepSound: SoundDefinition<typeof beepParams> = defineSound({
+  name: "beep",
+  description: "A short sine beep.",
+  params: beepParams,
+  length: ({ pitch }) => 0.5 / pitch,
+  synthesize(s, { pitch }) {
+    s.tone({ wave: "sine", from: 440 * pitch, decay: 0.2, gain: 0.4 });
+  },
+  sample(stage) {
+    stage.sound(beepSound, { at: 0.1 });
+  },
+});
+
+/** A sound without a sample. */
+const boopSound = defineSound({
+  name: "boop",
+  description: "A sound with no sample.",
+  length: () => 0.2,
+  synthesize(s) {
+    s.tone({ wave: "sine", from: 220, decay: 0.2 });
+  },
+});
+
 function withDefinitions(
-  definitions: readonly Definition[],
+  definitions: readonly ItemDefinition[],
   more: CliOptions = {},
 ): { options: CliOptions; files: string[] } {
   const files: string[] = [];
@@ -183,6 +218,7 @@ describe("catalog --json (R1)", () => {
       ["prop", builtinProps],
       ["backdrop", builtinBackdrops],
       ["effect", builtinEffects],
+      ["sound", builtinSounds],
     ] as const;
     expect(items.map(({ kind, name }) => `${kind} ${name}`)).toEqual(
       index.flatMap(([kind, map]) => Object.keys(map).map((name) => `${kind} ${name}`)),
@@ -578,6 +614,152 @@ describe("a definitions module (R3)", () => {
   });
 });
 
+describe("sounds in the catalog", () => {
+  // REQ-001
+  it("lists the five built-in sounds, each with a length: line", async () => {
+    const result = await runCli(["catalog"], bare);
+    expect(result.exitCode).toBe(0);
+    for (const [name, length] of [
+      ["pop", "0.080"],
+      ["whoosh", "0.300"],
+      ["thud", "0.300"],
+      ["ding", "1.200"],
+      ["sparkle", "0.460"],
+    ] as const) {
+      const block = new RegExp(
+        `^sound ${name} — .+\\n(?:  .+\\n)*?  length: ${length.replace(".", "\\.")} s\\n`,
+        "m",
+      );
+      expect(result.stdout).toMatch(block);
+    }
+    expect(result.stdout).toContain(
+      '  sound: stage.sound("name", { …, at, duration, volume })',
+    );
+  });
+
+  it("prints the length after the parameters", async () => {
+    const { stdout } = await runCli(["catalog", "sound.whoosh"], bare);
+    expect(stdout).toMatch(
+      /\nsound whoosh — .+\n {2}speed: number, default 1, 0\.5\.\.2 x — .+\n {2}length: 0\.300 s\n/,
+    );
+  });
+
+  it("gives a sound's length at its defaults under --json, and no other kind one", async () => {
+    const { items } = parsed(await runCli(["catalog", "--json"], bare));
+    const lengths = Object.fromEntries(
+      items
+        .filter((item) => "length" in item)
+        .map((item) => [`${item.kind}.${item.name}`, item.length]),
+    );
+    expect(lengths).toEqual({
+      "sound.ding": 1.2,
+      "sound.pop": 0.08,
+      "sound.sparkle": 0.46,
+      "sound.thud": 0.3,
+      "sound.whoosh": 0.3,
+    });
+    const whoosh = items.find(
+      (item) => item.kind === "sound" && item.name === "whoosh",
+    );
+    expect(whoosh).toMatchObject({ marks: [], moods: [], sample: true });
+  });
+
+  it("reads a user's sound's length from its defaults, and says when it has none", async () => {
+    const throwing = defineSound({
+      name: "fizz",
+      description: "Its length throws.",
+      length() {
+        throw new Error("no length");
+      },
+      synthesize: () => undefined,
+    });
+    const { options } = withDefinitions([beepSound, throwing]);
+    const document = parsed(
+      await runCli(["catalog", "--defs", "m.ts", "--json"], options),
+    );
+    expect(document.items.map((item) => item.length)).toEqual([0.25, null]);
+    const { stdout } = await runCli(["catalog", "--defs", "m.ts"], options);
+    expect(stdout).toContain("  length: 0.250 s\n");
+    expect(stdout).toContain("  length: unknown at the defaults\n");
+  });
+
+  it("narrows to the sound with sound.<name> when an effect shares the name", async () => {
+    const both = parsed(await runCli(["catalog", "sparkle", "--json"], bare));
+    expect(both.items.map(({ kind, name }) => `${kind}.${name}`)).toEqual([
+      "effect.sparkle",
+      "sound.sparkle",
+    ]);
+    const one = parsed(await runCli(["catalog", "sound.sparkle", "--json"], bare));
+    expect(one.items.map(({ kind, name }) => `${kind}.${name}`)).toEqual([
+      "sound.sparkle",
+    ]);
+  });
+
+  it("narrows sound.pop to the sound when a prop shares the name", async () => {
+    const popProp = defineProp({
+      name: "pop",
+      description: "A prop named like the sound.",
+      draw: () => undefined,
+    });
+    const { options } = withDefinitions([popProp, builtinSounds.pop]);
+    const one = parsed(
+      await runCli(["catalog", "sound.pop", "--defs", "m.ts", "--json"], options),
+    );
+    expect(one.items.map(({ kind, name }) => `${kind}.${name}`)).toEqual(["sound.pop"]);
+  });
+
+  it("names the nearest sound for a misspelt sound.<name>", async () => {
+    const result = await runCli(["catalog", "sound.whosh", "--json"], bare);
+    expect(result.exitCode).toBe(2);
+    expect(parsed(result).error?.nearest).toEqual(["sound.whoosh"]);
+  });
+
+  // REQ-005
+  it("warns ERR_DEFINE_NO_SAMPLE under check --defs for a sound without a sample", async () => {
+    const { options } = withDefinitions([boopSound]);
+    const json = await runCli(["check", "--defs", "my-sounds.ts", "--json"], options);
+    expect(json.exitCode).toBe(0);
+    expect(samples(json).items).toMatchObject([
+      {
+        kind: "sound",
+        name: "boop",
+        findings: [{ code: "ERR_DEFINE_NO_SAMPLE", severity: "warning" }],
+      },
+    ]);
+    const text = await runCli(["check", "--defs", "my-sounds.ts"], options);
+    expect(text.stdout).toMatch(/^sound boop\nwarning ERR_DEFINE_NO_SAMPLE: /);
+    expect(text.stdout.endsWith("total: 0 errors, 1 warning\n")).toBe(true);
+  });
+
+  it("checks a sound's sample under check --defs as a scene's sounds are", async () => {
+    const loud: SoundDefinition<NoParams> = defineSound({
+      name: "blare",
+      description: "Clips when played twice at once.",
+      length: () => 0.1,
+      synthesize(s) {
+        s.tone({ wave: "square", from: 300, gain: 0.9 });
+      },
+      sample(stage) {
+        stage.sound(loud);
+        stage.sound(loud);
+      },
+    });
+    const { options } = withDefinitions([beepSound, loud]);
+    const report = samples(
+      await runCli(["check", "--defs", "my-sounds.ts", "--json"], options),
+    );
+    expect(
+      report.items.map(({ name, findings }) => [
+        name,
+        findings.map(({ code }) => code),
+      ]),
+    ).toEqual([
+      ["beep", []],
+      ["blare", ["ERR_CHECK_SOUND_CLIPS"]],
+    ]);
+  });
+});
+
 describe("definitionsFrom", () => {
   it("takes every export that is a definition, named or default, by kind", () => {
     const module = {
@@ -605,14 +787,25 @@ describe("definitionsFrom", () => {
     expect(definitionsFrom({ sky, brokenExpression })).toEqual([brokenExpression, sky]);
   });
 
-  it("leaves a sound definition out of the catalog", () => {
+  it("takes a sound definition, after every other kind", () => {
     const beep = defineSound({
       name: "beep",
       description: "A beep.",
       length: () => 0.1,
       synthesize: () => undefined,
     });
-    expect(definitionsFrom({ pebbleProp, beep })).toEqual([pebbleProp]);
+    expect(definitionsFrom({ beep, pebbleProp })).toEqual([pebbleProp, beep]);
+  });
+
+  it("passes over a frozen sound-shaped value without length", () => {
+    const fake = Object.freeze({
+      kind: "sound",
+      name: "beep",
+      description: "A beep.",
+      params: {},
+      synthesize: () => undefined,
+    });
+    expect(definitionsFrom({ fake, pebbleProp })).toEqual([pebbleProp]);
   });
 
   it.each([
@@ -706,6 +899,11 @@ describe("catalog --images (R4)", () => {
       "prop.lever.png",
       "prop.lightbulb.png",
       "prop.rock.png",
+      "sound.ding.png",
+      "sound.pop.png",
+      "sound.sparkle.png",
+      "sound.thud.png",
+      "sound.whoosh.png",
     ];
     expect(readdirSync(out).sort()).toEqual(names);
     const document = parsed(result);
@@ -713,8 +911,8 @@ describe("catalog --images (R4)", () => {
     expect(document.images?.map((image) => image.path).sort()).toEqual(
       names.map((name) => path.join(out, name)),
     );
-    expect(document.images?.at(-1)?.path).toBe(path.join(out, "effect.sweat.png"));
-    expect(document.items).toHaveLength(37);
+    expect(document.images?.at(-1)?.path).toBe(path.join(out, "sound.whoosh.png"));
+    expect(document.items).toHaveLength(42);
     // An action is a contact sheet; an expression is one frame at the sample's size.
     expect(sizeOf(readFileSync(path.join(out, "action.throw.png")))[0]).toBe(1568);
     expect(sizeOf(readFileSync(path.join(out, "expression.dejected.png")))).toEqual([
@@ -819,6 +1017,72 @@ describe("catalog --images (R4)", () => {
     expect(sampleImageName({ kind: "action", name: "sit-down_2" })).toBe(
       "action.sit-down_2.png",
     );
+  });
+
+  // REQ-002
+  it("writes sound.<name>.png 1568 px wide for each built-in sound", async () => {
+    const out = path.join(folder, "sounds");
+    for (const name of ["pop", "whoosh", "thud", "ding", "sparkle"]) {
+      const result = await runCli(
+        ["catalog", `sound.${name}`, "--images", out],
+        drawing,
+      );
+      expect(result.exitCode).toBe(0);
+      expect(
+        result.stdout.endsWith(`wrote ${path.join(out, `sound.${name}.png`)}\n`),
+      ).toBe(true);
+      const [width, height] = sizeOf(readFileSync(path.join(out, `sound.${name}.png`)));
+      expect([width, height]).toEqual([1568, 628]);
+    }
+  });
+
+  // REQ-003
+  it("draws the same sound's image byte for byte twice in one run", async () => {
+    const pngs = [];
+    for (const name of ["thud", "pop", "thud"]) {
+      const out = path.join(folder, String(pngs.length));
+      await runCli(["catalog", `sound.${name}`, "--images", out], drawing);
+      pngs.push(readFileSync(path.join(out, `sound.${name}.png`)));
+    }
+    expect(pngs[0]?.equals(pngs[2] ?? Buffer.alloc(0))).toBe(true);
+    expect(pngs[0]?.equals(pngs[1] ?? Buffer.alloc(0))).toBe(false);
+  });
+
+  it("draws a user's sound under --defs, and none for one without a sample", async () => {
+    const { options, files } = recording();
+    const result = await runCli(
+      ["catalog", "--defs", "m.ts", "--images", "o", "--json"],
+      {
+        ...options,
+        loadDefinitions: () => Promise.resolve([beepSound, boopSound]),
+      },
+    );
+    expect(result.exitCode).toBe(0);
+    expect(parsed(result).images).toEqual([
+      { kind: "sound", name: "beep", path: path.join("o", "sound.beep.png") },
+    ]);
+    expect(files).toEqual([path.join("o", "sound.beep.png")]);
+  });
+
+  it("cannot run when a sound's sample throws while it is synthesised", async () => {
+    const { options } = recording();
+    const broken: SoundDefinition<NoParams> = defineSound({
+      name: "crack",
+      description: "Throws while it is synthesised.",
+      length: () => 0.1,
+      synthesize() {
+        throw new Error("no sound");
+      },
+      sample(stage) {
+        stage.sound(broken);
+      },
+    });
+    const result = await runCli(
+      ["catalog", "--defs", "m.ts", "--images", "o", "--json"],
+      { ...options, loadDefinitions: () => Promise.resolve([broken]) },
+    );
+    expect(result.exitCode).toBe(2);
+    expect(parsed(result).error?.code).toBe("ERR_DEFINE_SAMPLE_FAILED");
   });
 
   it("cannot run when the folder cannot be made", async () => {

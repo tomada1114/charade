@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { mixScene, soundCues } from "../src/audio/mix.js";
 import { checkScene, lastFrameOf } from "../src/check/check.js";
-import { describeState } from "../src/check/describe.js";
+import { describeState, formatState } from "../src/check/describe.js";
 import { installReadWatch } from "../src/check/reads.js";
 import { RecordingContext } from "../src/check/recorder.js";
 import { formatSounds } from "../src/check/sounds.js";
@@ -342,7 +342,7 @@ describe("defineSound", () => {
 });
 
 describe("what a sound leaves alone", () => {
-  it("draws every frame and describes every state as it does without the sound", () => {
+  it("draws every frame and describes every row as it does without the sound", () => {
     const play = (withSound: boolean): Scene =>
       scene({ duration: 1, fps: 10 }, (stage) => {
         stage.actor().pose({ shoulderR: 1 }, { duration: 1 });
@@ -360,9 +360,103 @@ describe("what a sound leaves alone", () => {
     };
     for (let frame = 0; frame <= 10; frame += 1) {
       expect(log(loud, frame)).toEqual(log(plain, frame));
-      expect(describeState(loud, frame)).toEqual(describeState(plain, frame));
+      // Only the sound lines differ; the rows' items are the same.
+      expect(describeState(loud, frame).rows).toEqual(describeState(plain, frame).rows);
     }
     expect(checkScene(loud).findings).toEqual(checkScene(plain).findings);
+  });
+});
+
+describe("the state description's sounds", () => {
+  /** A whoosh from 0.9 to 1.2 s at 30 fps: frames 27 to 35. */
+  const whooshing = scene({ duration: 2 }, (stage) => {
+    stage.actor().wait(2);
+    stage.sound("whoosh", { at: 0.9 });
+  });
+
+  // REQ-004
+  it("marks the sound started on the frame its start falls in", () => {
+    const state = describeState(whooshing, 27);
+    expect(state.sounds).toEqual([
+      {
+        id: WHOOSH,
+        name: "whoosh",
+        start: 0.9,
+        end: 1.2,
+        startedThisFrame: true,
+      },
+    ]);
+    expect(formatState(state)).toContain(
+      `\n  sound ${WHOOSH} whoosh 0.900–1.200 s (started this frame)\n`,
+    );
+  });
+
+  it.each([
+    { label: "the frame before it starts", frame: 26, lines: [] },
+    {
+      label: "a later frame it still sounds in",
+      frame: 35,
+      lines: [`  sound ${WHOOSH} whoosh 0.900–1.200 s`],
+    },
+    { label: "the frame its end falls on", frame: 36, lines: [] },
+  ])("describes $label", ({ frame, lines }) => {
+    const text = formatState(describeState(whooshing, frame));
+    expect(text.split("\n").filter((line) => line.startsWith("  sound "))).toEqual(
+      lines,
+    );
+  });
+
+  it("gives a sound shorter than a frame a line on the frame it starts in", () => {
+    const blip = silent("blip", 0.005);
+    const built = scene({ duration: 1 }, (stage) => {
+      stage.sound(blip, { at: 0.91 });
+    });
+    // 0.91 s at 30 fps is inside frame 27, [0.9, 0.9333…).
+    expect(describeState(built, 27).sounds).toEqual([
+      {
+        id: "row0/sound/blip/0",
+        name: "blip",
+        start: 0.91,
+        end: 0.915,
+        startedThisFrame: true,
+      },
+    ]);
+    expect(describeState(built, 26).sounds).toEqual([]);
+    expect(describeState(built, 28).sounds).toEqual([]);
+    expect(formatState(describeState(built, 27))).toBe(
+      "state at 0.9 s (frame 27)\nrow 0\n  sound row0/sound/blip/0 blip 0.910–0.915 s (started this frame)\n",
+    );
+  });
+
+  it("starts a sound on the frame boundary in that frame, not the one before", () => {
+    const built = scene({ duration: 1, fps: 10 }, (stage) => {
+      stage.sound("pop", { at: 0.3 });
+    });
+    expect(describeState(built, 2).sounds).toEqual([]);
+    expect(describeState(built, 3).sounds[0]?.startedThisFrame).toBe(true);
+  });
+
+  it("lists each sound under its own row, after the row's items", () => {
+    const built = scene({ duration: 2, rows: 2 }, (stage) => {
+      stage.row(0).actor().wait(2);
+      stage.row(1).sound("thud", { at: 0 });
+      stage.row(0).sound("ding", { at: 0 });
+    });
+    const text = formatState(describeState(built, 0));
+    expect(text).toMatch(
+      /^state at 0 s \(frame 0\)\nrow 0\n {2}actor .+\n.+\n.+\n {2}sound row0\/sound\/ding\/0 ding 0\.000–1\.200 s \(started this frame\)\nrow 1\n {2}sound row1\/sound\/thud\/0 thud 0\.000–0\.300 s \(started this frame\)\n$/,
+    );
+  });
+
+  it("gives each sound exactly id, name, start, end and startedThisFrame", () => {
+    const [sound] = describeState(whooshing, 30).sounds;
+    expect(Object.keys(sound ?? {}).sort()).toEqual([
+      "end",
+      "id",
+      "name",
+      "start",
+      "startedThisFrame",
+    ]);
   });
 });
 
