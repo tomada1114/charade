@@ -42,14 +42,24 @@ never repeats it. This rule holds only what is true inside this repository.
   as `throw` is a reserved word.
 - Options and timing share one bag, so a parameter may not be named `at`, `duration`,
   `mood`, `blend` or `mode`, an effect's may not be named `on`, which only `row.effect`
-  takes, and a sound's may not be named `volume`, which only `row.sound` takes: a prop
-  keeps the name `on`, since it is what a lamp's switch would be called. The types do
-  not catch that, nor a default outside the allowed values; the `define…` function
-  rejects both when it runs.
+  takes, and an action's, an effect's or a sound's may not be named `volume`, which
+  `a.do`, `row.effect` and `row.sound` take: a prop keeps the name `on`, since it is
+  what a lamp's switch would be called, and a prop, backdrop or expression keeps
+  `volume`, since nothing that places one takes it. The types do not catch that, nor a
+  default outside the allowed values; the `define…` function rejects both when it runs.
 - An action's `build` receives a clip with an actor's depth 2 and 3 calls, `cycle` among
-  them, time 0 at the action's start, and the resolved parameters. It records and
-  returns nothing. An action states its marks, and built-in actions stay free of
-  functions on the timeline so that a scene written at depth 1 serialises without loss.
+  them, and `sound`, time 0 at the action's start, and the resolved parameters. It
+  records and returns nothing. An action states its marks, and built-in actions stay
+  free of functions on the timeline so that a scene written at depth 1 serialises
+  without loss: a built-in action or effect names the sounds it plays by string, never
+  by definition.
+- An effect may make sounds through an optional `sounds(clip, params, moment)` beside
+  its `draw`. `clip` is a `SoundClip`, which has `sound` alone; `moment` has the
+  effect's start as `time`, its duration (`Infinity` when open-ended), `progress` 0 and
+  the effect's own random source, the one its `draw` gets. It runs once, when
+  `row.effect` is recorded, never per frame or per period, so a sound is data on the
+  timeline like any other. An open-ended effect records only what it places at a finite
+  time: a sound at `at: moment.duration` there is left out without a finding.
 - An expression returns face channels. A prop, backdrop or effect has a `draw` that
   receives the drawing interface, the resolved parameters and the same second argument a
   depth 4 callback gets, in row units with the origin at the item's ground point. That
@@ -74,14 +84,15 @@ never repeats it. This rule holds only what is true inside this repository.
 - `defineAction`, `defineExpression`, `defineProp`, `defineBackdrop` and `defineEffect`
   in `src/scene/define.ts` take `name`, `description`, an optional `params` and the
   `build` (action, expression) or `draw` (prop, backdrop, effect) method, plus an
-  optional `sample`; an action also takes optional `marks` and `moods`. Each checks the
-  shape when it runs and returns a frozen copy with its `kind` added. A missing or
-  malformed member throws `InvalidDefinitionError` (`ERR_DEFINE_INVALID_DEFINITION`), a
-  taken parameter name `ReservedParameterError` (`ERR_DEFINE_RESERVED_PARAMETER`), a
-  default the parameter does not allow `InvalidDefaultError`
-  (`ERR_DEFINE_INVALID_DEFAULT`); each carries the `kind` and the dotted `path`, such as
-  `params.speed.default`, never the value. A `prop` parameter outside an action is a
-  malformed `type`.
+  optional `sample`; an action also takes optional `marks` and `moods`, and an effect an
+  optional `sounds` (`EffectInput`), a function or `InvalidDefinitionError` at `sounds`.
+  Each checks the shape when it runs and returns a frozen copy with its `kind` added. A
+  missing or malformed member throws `InvalidDefinitionError`
+  (`ERR_DEFINE_INVALID_DEFINITION`), a taken parameter name `ReservedParameterError`
+  (`ERR_DEFINE_RESERVED_PARAMETER`), a default the parameter does not allow
+  `InvalidDefaultError` (`ERR_DEFINE_INVALID_DEFAULT`); each carries the `kind` and the
+  dotted `path`, such as `params.speed.default`, never the value. A `prop` parameter
+  outside an action is a malformed `type`.
 - `defineSound` takes the same members with `synthesize` in place of `build` or `draw`,
   plus `length(params)`, the sound's length in seconds, worked out without synthesising
   so the timeline knows the segment's end while the scene is built. `synthesize` gets a
@@ -120,6 +131,18 @@ never repeats it. This rule holds only what is true inside this repository.
   seconds of at least one sample is `ERR_SCENE_OUT_OF_RANGE`, one that throws
   `ERR_SCENE_SOUND_FAILED`, and either way the sound is not recorded. `volume: 0`
   records a sound that adds silence.
+- `clip.sound`, in an action's `build` or an effect's `sounds`, takes what `row.sound`
+  takes, with `at` counted from the item's start (default 0, the item's start), and
+  records the same segment on the item's row: the actor's row for an action, the
+  effect's row for an effect, as `row<i>/sound/<name>/<occurrence>`. It moves no cursor
+  and returns the span in the item's time. `a.do` and `row.effect` take `volume`, 0 to
+  2, default 1, checked as `row.sound`'s is: it multiplies the volume of every sound the
+  item records, and the product is recorded as it is, never clamped again, so an item at
+  2 over a sound at 1.5 records 3 and `check`'s `ERR_CHECK_SOUND_CLIPS` says so if the
+  mix clips. `volume: 0` mutes an item: its sounds are recorded and the cue list shows
+  them `silent`. A sound is recorded when the call that makes it is: a `throw` cut by a
+  later action before its release still has its whoosh at the release, as its prop's
+  `move` is still there.
 - `row.effect` also takes `on`, where the effect's origin is (`EffectOptions`): a point
   of the row, an actor of the row, which is the centre of its head, or an `EffectAnchor`
   `{ actor, part, offset }` whose `part` (`AnchorPart`) is `head`, `pelvis`, `handL`,
@@ -417,10 +440,13 @@ These set the conventions the later items follow.
   trails to the left. On a left-facing actor the engine mirrors it with the figure;
   `moving` is for a subject that moves the other way than it faces, or a point.
 
-## The five sounds
+## The six sounds
 
-- `pop`, `whoosh`, `thud`, `ding` and `sparkle` are `src/vocabulary/sounds/<name>.ts`,
-  each built from `tone`, `noise` and `partials` alone.
+- `pop`, `whoosh`, `thud`, `ding`, `sparkle` and `step` are
+  `src/vocabulary/sounds/<name>.ts`, each built from `tone`, `noise` and `partials`
+  alone. `step` is a soft footfall, a low thump under a muffled knock 0.06 s long with
+  no parameter, its peak well under −6 dBFS so a walk's footsteps stay beneath every
+  other sound.
 - A description says what the sound is like, as what a listener would name it (a bubble,
   air rushing past, something heavy landing), and where its onset is, since a sound is
   timed to a frame: `whoosh` has no sharp onset and is loudest about 40% in, so it
@@ -431,3 +457,19 @@ These set the conventions the later items follow.
   lower and longer when heavier) and `count` (`sparkle`'s ticks).
 - What varies between plays comes from the keyed source, so `sparkle`'s pitches differ
   per occurrence and per seed, and are the same at every render.
+
+## The built-ins that make sound
+
+- `throw` plays `whoosh` from its mark `release`; the effects `impact`, `speedLines` and
+  `sparkle` play `thud`, `whoosh` and `sparkle` once, at their start (0 in their time),
+  however long they are shown; `walk` and `run` play `step` at each foot's landing, the
+  near foot's first, only when their boolean `footsteps` is `true`. It defaults to
+  `false`, since footsteps on every walk would bury every other sound; `stride` returns
+  the landing times and `footsteps` in `actions/walk.ts` plays them, so `push` and
+  `carry`, which walk with `stride` too, stay silent. The other actions and `sweat` make
+  no sound.
+- Each item's description names the sound it makes and when, and that `volume` scales it
+  and 0 mutes it. A sample record of an action or effect adds its cue list and its mix's
+  RMS and zero crossings per 10 ms window, as a sound's record is, or an empty cue list
+  for a silent one; `walk`'s and `run`'s samples turn `footsteps` on so their records
+  hold the steps.

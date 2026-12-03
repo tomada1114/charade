@@ -117,7 +117,7 @@ npx charade render idea.ts   # idea.mp4
 ### 効果音
 
 シーンでは短い効果音を鳴らせます。音はコードで合成するので、音声ファイルを探したりライセンスを確かめたりする必要はありません。組み込みは
-`pop`、`whoosh`、`thud`、`ding`、`sparkle` の 5 つで、どれも `at`
+`pop`、`whoosh`、`thud`、`ding`、`sparkle`、`step` の 6 つで、どれも `at`
 の時刻に始まり、それぞれの長さだけ鳴ります。
 
 ```ts
@@ -138,6 +138,29 @@ export default scene((stage) => {
 は音を AAC（48
 kHz、モノラル）にまとめて書き出し、音のないシーンは無音のままです。自分の音は
 `defineSound` で作り、`synthesize` の中で `tone`・`noise`・`partials` を呼びます。
+
+組み込みの中には自分で音を出すものがあります。`throw` は手を離す瞬間に
+`whoosh`、エフェクトの `impact`・`speedLines`・`sparkle` は始まりにそれぞれ
+`thud`・`whoosh`・`sparkle` を鳴らし、`walk` と `run` は `footsteps: true`
+を指定すると足が着くたびに `step` を鳴らします。`do` と `effect` の `volume`
+でその音量を変えられ、`0` にすると消音になります。
+
+```ts
+import { scene } from "charade";
+
+export default scene((stage) => {
+  const hero = stage.actor({ name: "hero" });
+  const ball = stage.prop("ball");
+  hero.do("walk", { from: -0.9, distance: 0.9, footsteps: true });
+  const toss = hero.do("throw", { ball, volume: 0.5 });
+  const landed = toss.marks.release + 0.45;
+  stage.effect("impact", { on: { x: 1, y: 0 }, at: landed, duration: 0.4, volume: 0 });
+});
+```
+
+自分で作る動作は `build` の中の `clip.sound` で、自分で作るエフェクトは `draw` と並べた
+`sounds(clip, params, moment)` メソッドで音を鳴らします。どちらも `at`
+はその動作・エフェクトの始まりから数えます。
 
 ## コマンド
 

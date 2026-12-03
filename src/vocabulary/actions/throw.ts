@@ -50,7 +50,7 @@ export const throwAction: ActionDefinition<typeof throwParams, "release"> =
   defineAction({
     name: "throw",
     description:
-      "Throws a prop overhand with the near hand: winds up leaning back with the far arm out in front, steps onto the far foot and whips the arm through, then recovers to standing. The prop rides the near hand from the action's start until the mark release, then flies a parabola to to, a point of the row. The feet stay at from, which says where the actor stands after a walk. The mood focused takes aim for longer before the throw; the mood dejected is a weak toss that falls short.",
+      "Throws a prop overhand with the near hand: winds up leaning back with the far arm out in front, steps onto the far foot and whips the arm through, then recovers to standing. The prop rides the near hand from the action's start until the mark release, then flies a parabola to to, a point of the row; a whoosh plays from the release (volume scales it, 0 mutes it). The feet stay at from, which says where the actor stands after a walk. The mood focused takes aim for longer before the throw; the mood dejected is a weak toss that falls short.",
     params: throwParams,
     marks: ["release"],
     moods: ["focused", "dejected"],
@@ -165,6 +165,8 @@ export const throwAction: ActionDefinition<typeof throwParams, "release"> =
       // Let go as the hand comes over the top, while it still travels forward.
       const release = thrown + whip * k * 0.65;
       clip.mark("release", release);
+      // By name, so the timeline keeps no function and a scene of names serialises.
+      clip.sound("whoosh", { at: release });
       const arc = weak ? loft * 0.6 : loft;
       const landing = weak ? { x: from + (to.x - from) * 0.55, y: to.y } : to;
       const flight = airTime(arc);

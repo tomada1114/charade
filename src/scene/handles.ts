@@ -418,6 +418,11 @@ export interface ActionOptions {
   readonly blend?: number;
   /** The mode of the action's calls that do not set their own. */
   readonly mode?: BlendMode;
+  /**
+   * Linear gain, 0 to 2, that multiplies the volume of every sound the action records.
+   * Defaults to 1. At 0 the action's sounds are still recorded and play silence.
+   */
+  readonly volume?: number;
 }
 
 /**
@@ -506,6 +511,11 @@ export interface EffectOptions extends ItemOptions {
    * Defaults to the row's origin.
    */
   readonly on?: Point | Actor | EffectAnchor;
+  /**
+   * Linear gain, 0 to 2, that multiplies the volume of every sound the effect records.
+   * Defaults to 1. At 0 the effect's sounds are still recorded and play silence.
+   */
+  readonly volume?: number;
 }
 
 /**
@@ -614,18 +624,59 @@ export interface Prop {
 }
 
 /**
+ * What an item plays its sounds on: `sound`, with time 0 at the item's start.
+ *
+ * @remarks
+ * An effect's `sounds` is handed one; an action's {@link Clip} has the same call. A
+ * sound lands on the item's row as an ordinary sound track, as `row.sound` records it,
+ * with its volume multiplied by the `volume` the scene gave the item. It has no
+ * cursor: without `at` it starts at the item's start, and it moves no cursor. You are
+ * handed one; you never implement this interface.
+ *
+ * @public
+ */
+export interface SoundClip {
+  /**
+   * As `row.sound`, given the sound's definition, in the item's time.
+   *
+   * @param sound - The sound's definition.
+   * @param options - The sound's parameters, when it starts, where it is cut and how
+   *   loud it is.
+   * @returns When the sound plays, in the item's time.
+   */
+  sound<P extends ParamSpec>(
+    sound: SoundDefinition<P>,
+    ...options: ItemArgs<P, SoundOptions>
+  ): Span;
+  /**
+   * As `row.sound`, given a built-in sound's name, in the item's time.
+   *
+   * @param name - The built-in sound's name.
+   * @param options - The sound's parameters, when it starts, where it is cut and how
+   *   loud it is.
+   * @returns When the sound plays, in the item's time.
+   */
+  sound<N extends BuiltinName<BuiltinSounds>>(
+    name: N,
+    ...options: BuiltinSounds[N] extends SoundDefinition<infer P>
+      ? ItemArgs<P, SoundOptions>
+      : never
+  ): Span;
+}
+
+/**
  * What an action's `build` records on: the actor's depth 2 and 3 calls, with time 0
- * at the action's start.
+ * at the action's start, and the sounds the action makes.
  *
  * @remarks
  * `at` in a clip's calls, the spans they return and the times given to `mark` are
  * all in the action's own time. A call without `at` follows the clip's own cursor,
- * which starts at 0. You are handed a clip by `do`; you never implement this
- * interface.
+ * which starts at 0; `sound` has no cursor and moves none. You are handed a clip by
+ * `do`; you never implement this interface.
  *
  * @public
  */
-export interface Clip<Marks extends string = string> {
+export interface Clip<Marks extends string = string> extends SoundClip {
   /** Names the actor the clip records on. */
   readonly id: string;
   /** The duration the scene asked for in seconds, or `null` when it did not. */

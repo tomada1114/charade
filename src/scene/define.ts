@@ -7,14 +7,14 @@ import {
 } from "../errors.js";
 import type { SoundContext } from "../audio/context.js";
 import type { DrawMoment, Moment } from "../timeline/segments.js";
-import type { Clip, Stage } from "./handles.js";
+import type { Clip, SoundClip, Stage } from "./handles.js";
 import {
   type Param,
   PARAM_TYPES,
   type ParamSpec,
   EFFECT_RESERVED_PARAM,
   RESERVED_PARAMS,
-  SOUND_RESERVED_PARAM,
+  VOLUME_RESERVED_PARAM,
   type ResolvedParams,
 } from "./params.js";
 import { deepFreeze, isRecord } from "./values.js";
@@ -163,6 +163,16 @@ export interface EffectDefinition<
 > extends DrawnDefinition<P> {
   /** Marks the value as an effect definition. */
   readonly kind: "effect";
+  /**
+   * Records the sounds the effect makes, once, when `row.effect` is recorded. Without
+   * it the effect is silent.
+   *
+   * @param clip - Plays sounds on the effect's row, with time 0 at the effect's start.
+   * @param params - Every parameter, defaults filled in.
+   * @param moment - The scene time the effect starts at, its duration (`Infinity` when
+   *   it is open-ended), `progress` 0, and its random source.
+   */
+  sounds?(clip: SoundClip, params: ResolvedParams<P>, moment: Moment): void;
 }
 
 /**
@@ -298,6 +308,25 @@ export interface DrawnInput<P extends ParamSpec> {
 }
 
 /**
+ * What {@link defineEffect} takes: what a prop or a backdrop takes, and the sounds the
+ * effect makes.
+ *
+ * @public
+ */
+export interface EffectInput<P extends ParamSpec> extends DrawnInput<P> {
+  /**
+   * Records the sounds the effect makes, once, when `row.effect` is recorded. An
+   * open-ended effect records only the sounds placed at a finite time.
+   *
+   * @param clip - Plays sounds on the effect's row, with time 0 at the effect's start.
+   * @param params - Every parameter, defaults filled in.
+   * @param moment - The scene time the effect starts at, its duration (`Infinity` when
+   *   it is open-ended), `progress` 0, and its random source.
+   */
+  sounds?(clip: SoundClip, params: ResolvedParams<P>, moment: Moment): void;
+}
+
+/**
  * What {@link defineSound} takes.
  *
  * @public
@@ -386,7 +415,8 @@ function checkParam(kind: ItemKind, key: string, raw: unknown): Param {
   if (
     RESERVED_PARAMS.some((name) => name === key) ||
     (kind === "effect" && key === EFFECT_RESERVED_PARAM) ||
-    (kind === "sound" && key === SOUND_RESERVED_PARAM)
+    ((kind === "action" || kind === "effect" || kind === "sound") &&
+      key === VOLUME_RESERVED_PARAM)
   ) {
     throw new ReservedParameterError(kind, path);
   }
@@ -665,21 +695,52 @@ export function defineBackdrop<const P extends ParamSpec = NoParams>(
  *
  * @remarks
  * An effect draws around its origin, which a scene puts on a point or on an actor
- * with `row.effect`'s `on` option; a parameter may not be named `on` for that reason.
+ * with `row.effect`'s `on` option, and may make sounds through `sounds`, which
+ * `row.effect`'s `volume` option scales; a parameter may not be named `on` or `volume`
+ * for that reason.
  *
- * @param definition - The effect's name, description, parameters and `draw`.
+ * @param definition - The effect's name, description, parameters, `draw` and optional
+ *   `sounds`.
  * @returns The definition, checked and frozen.
- * @throws `ReservedParameterError` when a parameter's name is taken, `on` included.
+ * @throws `ReservedParameterError` when a parameter's name is taken, `on` and `volume`
+ *   included.
  * @throws `InvalidDefaultError` when a default is not a value its parameter allows.
  * @throws `InvalidDefinitionError` when a member is missing or has the wrong shape.
+ *
+ * @example
+ * ```ts
+ * import type { NoParams, EffectDefinition } from "charade";
+ *
+ * const flashEffect: EffectDefinition<NoParams> = defineEffect({
+ *   name: "flash",
+ *   description: "A ring that flashes once around its origin, with a pop at its start.",
+ *   draw(ctx) {
+ *     ctx.beginPath();
+ *     ctx.arc(0, 0, 0.2, 0, Math.PI * 2);
+ *     ctx.stroke();
+ *   },
+ *   sounds(clip) {
+ *     clip.sound("pop", { at: 0 });
+ *   },
+ * });
+ * console.log(flashEffect.kind);
+ * // => "effect"
+ * ```
  *
  * @public
  */
 export function defineEffect<const P extends ParamSpec = NoParams>(
-  definition: DrawnInput<P>,
+  definition: EffectInput<P>,
 ): EffectDefinition<P> {
-  const { base } = checkBase("effect", definition, "draw");
-  return deepFreeze(base) as unknown as EffectDefinition<P>;
+  const { bag, base } = checkBase("effect", definition, "draw");
+  const { sounds } = bag;
+  if (sounds !== undefined && typeof sounds !== "function") {
+    throw new InvalidDefinitionError("effect", "sounds");
+  }
+  return deepFreeze({
+    ...base,
+    ...(sounds === undefined ? {} : { sounds }),
+  }) as unknown as EffectDefinition<P>;
 }
 
 /**

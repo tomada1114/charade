@@ -388,6 +388,36 @@ describe("cues and the mix", () => {
     expect(track[24_000 + 100]).toBeCloseTo((alone[100] ?? 0) * 0.5, 7);
   });
 
+  // #113 REQ-002
+  it("records the whoosh of a throw at volume 0 and mixes silence there", () => {
+    const thrown = (volume?: number): ReturnType<typeof scene> =>
+      scene({ duration: 2 }, (stage) => {
+        const ball = stage.prop("ball");
+        stage.actor().do("throw", volume === undefined ? { ball } : { ball, volume });
+      });
+    const muted = thrown(0);
+    const [cue] = soundCues(muted.timeline);
+    expect(cue).toMatchObject({ name: "whoosh", start: 619_000, volume: 0 });
+    const track = mixScene(muted.timeline, 61);
+    // The whoosh plays from sample 0.619 × 48 000 = 29 712 for 0.3 s.
+    expect(peakOf(track.subarray(29_712, 29_712 + 14_400)).value).toBe(0);
+    const loud = mixScene(thrown().timeline, 61);
+    expect(peakOf(loud.subarray(29_712, 29_712 + 14_400)).value).toBeGreaterThan(0.1);
+  });
+
+  it("mixes a throw at volume 0.5 at half the amplitude, 6 dB lower", () => {
+    const thrown = (volume: number): Float32Array =>
+      mixScene(
+        scene({ duration: 2 }, (stage) => {
+          const ball = stage.prop("ball");
+          stage.actor().do("throw", { ball, volume });
+        }).timeline,
+        61,
+      );
+    const full = peakOf(thrown(1)).value;
+    expect(peakOf(thrown(0.5)).value).toBeCloseTo(full / 2, 7);
+  });
+
   it("cuts a sound at its duration with a 10 ms fade to the cut", () => {
     const built = scene({ duration: 2 }, (stage) => {
       stage.sound("ding", { duration: 0.1 });

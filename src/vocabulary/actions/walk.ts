@@ -107,6 +107,8 @@ export interface Travel {
   readonly arrives: number;
   /** When the figure stands still again: the stride's end. */
   readonly end: number;
+  /** When each foot comes down, in order: the near foot first, then each in turn. */
+  readonly landings: readonly number[];
 }
 
 /**
@@ -348,7 +350,16 @@ export function stride(
     leaves: began + leaves * k,
     arrives: began + (leaves + distance / speed) * k,
     end: began + natural * k,
+    landings: Array.from({ length: count }, (_, i) => began + landing(i + 1) * k),
   };
+}
+
+/** One `step` at each landing of `travel`, for `footsteps: true`. */
+export function footsteps(clip: Clip, travel: Travel): void {
+  for (const at of travel.landings) {
+    // By name, so the timeline keeps no function and a scene of names serialises.
+    clip.sound("step", { at });
+  }
 }
 
 const walkParams = {
@@ -367,6 +378,11 @@ const walkParams = {
     max: 20,
     unit: "units",
     doc: "The x the actor stands at when the walk starts: 0 until a walk or run has moved it, then where that one ended (its from + distance). A value off the frame's edge walks the actor in.",
+  },
+  footsteps: {
+    type: "boolean",
+    default: false,
+    doc: "Whether a step sound plays at each foot's landing. Off by default: footsteps on every walk would bury every other sound.",
   },
 } as const;
 
@@ -426,17 +442,20 @@ const BOUNCE: Gait = {
 export const walkAction: ActionDefinition<typeof walkParams, never> = defineAction({
   name: "walk",
   description:
-    "Walks along the ground the way the actor faces and stops, standing: each foot is planted while the hips pass over it, the arms swing against the legs. It moves the actor distance on from from and leaves it there, so what follows happens where the walk ended; a second walk or a run takes that place as its from. A duration changes the pace, not the number of steps. The mood dejected trudges in small heavy steps, back round and head down; the mood happy bounces along with long steps and high-swinging arms.",
+    "Walks along the ground the way the actor faces and stops, standing: each foot is planted while the hips pass over it, the arms swing against the legs. It moves the actor distance on from from and leaves it there, so what follows happens where the walk ended; a second walk or a run takes that place as its from. A duration changes the pace, not the number of steps. The mood dejected trudges in small heavy steps, back round and head down; the mood happy bounces along with long steps and high-swinging arms. It is silent unless footsteps is on; then a step sound plays at each foot's landing (volume scales them, 0 mutes them).",
   params: walkParams,
   moods: ["dejected", "happy"],
-  build(clip, { distance, from }) {
+  build(clip, { distance, from, footsteps: audible }) {
     const gait =
       clip.mood === "dejected" ? TRUDGE : clip.mood === "happy" ? BOUNCE : EASY;
-    stride(clip, gait, from, distance);
+    const travel = stride(clip, gait, from, distance);
+    if (audible) {
+      footsteps(clip, travel);
+    }
   },
   sample(stage: Stage): void {
     const actor = stage.actor();
-    actor.do(walkAction, { from: -0.9, distance: 1.8 });
+    actor.do(walkAction, { from: -0.9, distance: 1.8, footsteps: true });
     actor.wait(0.3);
   },
 });

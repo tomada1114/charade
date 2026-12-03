@@ -205,8 +205,9 @@ export const signProp = defineProp({
   built-in by name (`builtinActions` and its siblings list them). A parameter without a
   `default` is required, and its type is derived from the specification. A malformed
   definition throws `InvalidDefinitionError`, `ReservedParameterError` (a parameter
-  named `at`, `duration`, `mood`, `blend` or `mode`, or an effect's named `on`) or
-  `InvalidDefaultError`; a bad value in a scene is a finding.
+  named `at`, `duration`, `mood`, `blend` or `mode`, an effect's named `on`, or an
+  action's or effect's named `volume`) or `InvalidDefaultError`; a bad value in a scene
+  is a finding.
 
 ```ts
 import { type ActionDefinition, defineAction, scene } from "charade";
@@ -330,10 +331,10 @@ export default scene({ rows: 2 }, (stage) => {
 ```
 
 - `row.sound(name, options)` plays a sound effect and returns its span. The built-in
-  sounds are `pop`, `whoosh`, `thud`, `ding` and `sparkle`, each at or under −6 dBFS.
-  The options are `at` (no cursor: without it the sound starts at 0), `duration`, which
-  cuts the sound short with a 10 ms fade and never lengthens it, `volume` from 0 to 2,
-  and the sound's own parameters. A sound lengthens the scene like any other item.
+  sounds are `pop`, `whoosh`, `thud`, `ding`, `sparkle` and `step`, each at or under −6
+  dBFS. The options are `at` (no cursor: without it the sound starts at 0), `duration`,
+  which cuts the sound short with a 10 ms fade and never lengthens it, `volume` from 0
+  to 2, and the sound's own parameters. A sound lengthens the scene like any other item.
   `defineSound` makes your own from a `length(params)` in seconds and a
   `synthesize(s, params, moment)` that calls the `SoundContext`'s `tone`, `noise` and
   `partials`, with times in seconds from the sound's start; `volume` is a reserved
@@ -345,6 +346,19 @@ export default scene({ rows: 2 }, (stage) => {
   `length:`; `catalog --images` draws `sound.<name>.png`, its waveform over its
   spectrogram, and `check --defs` and `catalog --defs` take a `defineSound` export as
   they take any other item.
+- Some built-ins make their own sound, and their descriptions say which and when:
+  `throw` plays `whoosh` at its mark `release`, the effects `impact`, `speedLines` and
+  `sparkle` play `thud`, `whoosh` and `sparkle` once at their start, and `walk` and
+  `run` play `step` at each foot's landing when given `footsteps: true` (default
+  `false`). `a.do` and `row.effect` take `volume`, 0 to 2, default 1, which multiplies
+  the volume of every sound the item records and is never clamped after; `volume: 0`
+  records them silent. An action of your own plays a sound with
+  `clip.sound(item, options)` in its `build`, taking what `row.sound` takes with `at`
+  counted from the action's start; it moves no cursor. An effect of your own adds a
+  `sounds(clip, params, moment)` method beside `draw`, which runs once when the effect
+  is recorded: `clip` has only `sound`, with `at` counted from the effect's start, and
+  `moment.duration` is `Infinity` for an open-ended effect, which records only sounds at
+  a finite time.
 
 ```ts
 import { defineSound, scene } from "charade";

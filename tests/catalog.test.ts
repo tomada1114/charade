@@ -348,7 +348,10 @@ describe("the rig listing (R2)", () => {
     expect(stdout).toContain('\n  color: color, default "#e4572e" — ');
     // How an effect is placed is said once, where its use is.
     expect(stdout).toMatch(
-      /\n {2}effect: stage\.effect\("name", \{ …, at, duration, on \}\) — on .*\{ actor, part, offset \}.* head, pelvis, handL, handR, footL, footR/,
+      /\n {2}effect: stage\.effect\("name", \{ …, at, duration, on, volume \}\) — on .*\{ actor, part, offset \}.* head, pelvis, handL, handR, footL, footR.*; volume \(0\.\.2\) scales the sounds the effect makes, 0 mutes them\n/,
+    );
+    expect(stdout).toMatch(
+      /\n {2}action: actor\.do\("name", \{ …, at, duration, mood, blend, mode, volume \}\) — .*volume \(0\.\.2\) scales the sounds the action makes, 0 mutes them/,
     );
     expect(stdout).toContain("\neffect sweat — Droplets");
     expect(stdout).toContain('\n  side: enum (back | front | both), default "back" — ');
@@ -655,6 +658,7 @@ describe("sounds in the catalog", () => {
       "sound.ding": 1.2,
       "sound.pop": 0.08,
       "sound.sparkle": 0.46,
+      "sound.step": 0.06,
       "sound.thud": 0.3,
       "sound.whoosh": 0.3,
     });
@@ -902,6 +906,7 @@ describe("catalog --images (R4)", () => {
       "sound.ding.png",
       "sound.pop.png",
       "sound.sparkle.png",
+      "sound.step.png",
       "sound.thud.png",
       "sound.whoosh.png",
     ];
@@ -912,7 +917,7 @@ describe("catalog --images (R4)", () => {
       names.map((name) => path.join(out, name)),
     );
     expect(document.images?.at(-1)?.path).toBe(path.join(out, "sound.whoosh.png"));
-    expect(document.items).toHaveLength(42);
+    expect(document.items).toHaveLength(43);
     // An action is a contact sheet; an expression is one frame at the sample's size.
     expect(sizeOf(readFileSync(path.join(out, "action.throw.png")))[0]).toBe(1568);
     expect(sizeOf(readFileSync(path.join(out, "expression.dejected.png")))).toEqual([
