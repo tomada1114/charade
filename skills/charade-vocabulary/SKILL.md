@@ -1,14 +1,13 @@
 ---
 name: charade-vocabulary
 description: >
-  Adds an item to charade's vocabulary: an action, expression, prop, backdrop or effect
-  written with defineAction, defineExpression, defineProp, defineBackdrop or
-  defineEffect, in your own project or as a built-in in the charade repository. Use when
-  `charade catalog` has no item for what a scene needs and the thing will be used more
-  than once, when writing or fixing a definition's params, build, draw or sample, when
-  running `charade check --defs` or `charade catalog --defs`, or on
-  ERR_DEFINE_INVALID_DEFINITION, ERR_DEFINE_RESERVED_PARAMETER, ERR_DEFINE_NO_SAMPLE or
-  ERR_LOAD_NO_DEFINITIONS.
+  Adds an item to charade's vocabulary: an action, expression, prop, backdrop, effect or
+  sound written with its define… function (defineAction … defineSound), in your own
+  project or as a built-in in the charade repository. Use when `charade catalog` has no
+  item for what a scene needs and the thing will be used more than once, when writing or
+  fixing a definition's params, build, draw, synthesize or sample, when running `charade
+  check --defs` or `charade catalog --defs`, or on ERR_DEFINE_INVALID_DEFINITION,
+  ERR_DEFINE_RESERVED_PARAMETER, ERR_DEFINE_NO_SAMPLE or ERR_LOAD_NO_DEFINITIONS.
 ---
 
 # Adding charade vocabulary
@@ -93,6 +92,7 @@ export const waveAction: ActionDefinition<typeof waveParams, "up"> = defineActio
 | prop       | `defineProp`       | `draw(ctx, params, moment)`                                      | `row.prop(item, { … })`                |
 | backdrop   | `defineBackdrop`   | `draw(ctx, params, moment)`                                      | `row.backdrop(item, { … })`            |
 | effect     | `defineEffect`     | `draw(ctx, params, moment)`                                      | `row.effect(item, { … })`              |
+| sound      | `defineSound`      | `length(params)` in seconds; `synthesize(s, params, moment)`     | `row.sound(item, { … })`               |
 
 - `name` is what the catalog and findings print, unique within its kind across the files
   loaded together. `description` is all the next agent has to decide whether and how to
@@ -122,8 +122,9 @@ A key without `default` is required. Every key has a `doc` line.
 | `prop`    | no `default`; actions only       | the handle `row.prop` returned |
 
 A parameter may not be named `at`, `duration`, `mood`, `blend` or `mode`, nor an
-effect's `on`: a scene passes those in the same bag. A default must be a value the
-parameter allows. `define…` checks both when it runs; the types do not.
+effect's `on` or a sound's `volume`: a scene passes those in the same bag. A default
+must be a value the parameter allows. `define…` checks both when it runs; the types do
+not.
 
 ### An action's build
 
@@ -189,6 +190,28 @@ it.
   with or without a duration; what is scattered takes `moment.random.float(i)`, one `i`
   for each thing and each repeat, so no frame depends on another.
 
+### A sound's synthesize
+
+Adding a sound is the same loop as any item; only the method and what you look at
+differ. You cannot hear it, so its image is how you know what it is.
+
+- `length(params)` is how long the sound lasts, in seconds, worked out without
+  synthesising; `synthesize(s, params, moment)` writes it with `s.tone(…)`, `s.noise(…)`
+  and `s.partials(…)`, times in seconds from the sound's start. Nothing is read from a
+  file.
+- Keep the peak at or below −6 dBFS at the default parameters (a call's `gain` 0.5 is −6
+  dBFS), so two sounds played together do not clip.
+- The description says what a listener would call it and where its onset is: a scene
+  times the sound by it.
+- Look at `sound.<name>.png` from `catalog --images`. The top half is the waveform, with
+  guides at 0 and ±6 dBFS; the bottom half is its spectrogram, low frequencies at the
+  bottom on a log axis from 50 Hz to 16 kHz, louder darker; under both, seconds and a
+  tick at every frame. A falling tone is a dark line sloping down, a burst of noise a
+  dark band spread over many frequencies, a bell decaying partials: level lines that
+  fade one after another. If the picture is not the sound the description names, fix the
+  synthesis. Read an onset's time from the waveform: a spectrogram window is 21 ms wide,
+  so its columns darken about 10 ms early.
+
 ### The sample
 
 `sample(stage)` is a small scene body showing the item alone; `check --defs` checks it
@@ -201,6 +224,7 @@ a short `wait`, the action with whatever prop it needs, and a `wait`.
   in.
 - An expression: `actor.express(item, { duration: 1 })`. An effect: a `duration` and the
   `on` it is meant for, on an actor doing something it goes with for as long.
+- A sound: `stage.sound(item, { at: 0.1 })`, a little silence first so the onset shows.
 
 ## The loop
 
@@ -213,7 +237,8 @@ In your own project, with the items in `wave.ts`:
    them. Rewrite a description or a `doc` that would not let you use the item unseen.
 3. `npx charade catalog --defs wave.ts --images` writes
    `charade-catalog/<kind>.<name>.png` for each: a contact sheet of twelve frames for an
-   action or an effect, one frame for the others. Open every one.
+   action or an effect, a waveform over a spectrogram for a sound, one frame for the
+   others. Open every one.
 4. Look: is the figure whole, balanced and inside the frame? Are the feet on the ground?
    Would you name the motion without being told? Is the prop the right size beside a
    figure? Is the figure still the clearest thing in front of a backdrop, in a scene of

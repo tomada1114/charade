@@ -40,6 +40,18 @@ export interface TextState {
   readonly text: string;
 }
 
+/** One sound sounding at one frame. */
+export interface SoundState {
+  /** `row<i>/sound/<name>/<occurrence>`, as the cue list names it. */
+  readonly id: string;
+  readonly name: string;
+  /** When it starts and stops, in seconds, to three decimals. */
+  readonly start: number;
+  readonly end: number;
+  /** Whether its start falls in this frame, `[n / fps, (n + 1) / fps)`. */
+  readonly startedThisFrame: boolean;
+}
+
 /** What one row holds at one frame. */
 export interface RowState {
   readonly row: number;
@@ -57,6 +69,8 @@ export interface StateDescription {
   /** The frame's time in seconds. */
   readonly time: number;
   readonly rows: readonly RowState[];
+  /** The sounds sounding during the frame, by row and then in track order. */
+  readonly sounds: readonly SoundState[];
 }
 
 /** Three decimals: what an author can act on, and the same text on every machine. */
@@ -75,6 +89,7 @@ function rounded(point: Point): Point {
  */
 export function describeState(scene: Scene, frame: number): StateDescription {
   const { timeline } = scene;
+  const sounds: SoundState[] = [];
   const rows = timeline.rows.map((timelineRow, row): RowState => {
     const actors: ActorState[] = [];
     const props: PropState[] = [];
@@ -139,11 +154,54 @@ export function describeState(scene: Scene, frame: number): StateDescription {
         )
       ) {
         drawings.push(id);
+      } else if (track.kind === "sound") {
+        sounds.push(...soundsAt(track.segments, id, track.name, frame, timeline.fps));
       }
     }
     return { row, actors, props, drawings, texts };
   });
-  return { frame, time: round(frame / timeline.fps), rows };
+  return { frame, time: round(frame / timeline.fps), rows, sounds };
+}
+
+/**
+ * The segments of one sound track sounding during frame `frame`: those whose
+ * `[start, end)` overlaps `[frame / fps, (frame + 1) / fps)`, compared in integers as
+ * frames are, so a sound shorter than a frame is still seen on the frame it starts in.
+ */
+function soundsAt(
+  segments: readonly { start: number; end: number | null; data: unknown }[],
+  id: string,
+  name: string,
+  frame: number,
+  fps: number,
+): SoundState[] {
+  const from = frame * 1_000_000;
+  const to = (frame + 1) * 1_000_000;
+  return segments.flatMap(({ start, end, data }): SoundState[] => {
+    if (
+      end === null ||
+      end <= start ||
+      typeof data !== "object" ||
+      data === null ||
+      !("kind" in data) ||
+      data.kind !== "sound"
+    ) {
+      return [];
+    }
+    const first = start * fps;
+    if (first >= to || end * fps <= from) {
+      return [];
+    }
+    return [
+      {
+        id,
+        name,
+        start: round(start / 1_000_000),
+        end: round(end / 1_000_000),
+        startedThisFrame: first >= from,
+      },
+    ];
+  });
 }
 
 function at(point: Point): string {
@@ -183,7 +241,16 @@ export function formatState(state: StateDescription): string {
     for (const text of row.texts) {
       lines.push(`  text ${text.id}: ${JSON.stringify(text.text)}`);
     }
-    const shown = [row.actors, row.props, row.drawings, row.texts];
+    const prefix = `row${String(row.row)}/`;
+    const sounds = state.sounds.filter((sound) => sound.id.startsWith(prefix));
+    for (const sound of sounds) {
+      lines.push(
+        `  sound ${sound.id} ${sound.name} ${sound.start.toFixed(3)}–${sound.end.toFixed(3)} s${
+          sound.startedThisFrame ? " (started this frame)" : ""
+        }`,
+      );
+    }
+    const shown = [row.actors, row.props, row.drawings, row.texts, sounds];
     if (shown.every((items) => items.length === 0)) {
       lines.push("  empty");
     }

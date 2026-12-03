@@ -347,3 +347,15 @@ recorded sample is how an unintended change in appearance fails a test.
   check images, so an agent matches a block to a cell by the frame number both carry.
   The sheet and ghost layout is `src/check/sheet.ts`, pure and recorded like any
   drawing; `frame` and `sheet` run `checkScene` only for its count.
+- An agent cannot hear, so a description also names the sounds sounding at its frame:
+  after a row's items, one line per sound of that row in track order,
+  `  sound row0/sound/whoosh/0 whoosh 0.900–1.200 s (started this frame)`, its id, name,
+  start and end to three decimals. A sound sounds at frame `n` when its `[start, end)`
+  overlaps `[n / fps, (n + 1) / fps)`, and `(started this frame)` is added when its
+  start falls in that interval; both are compared in integers (µs × fps against n ×
+  10⁶), as frames are, so a sound shorter than a frame still gets a line on the frame it
+  starts in, and one whose end falls on a frame's start is not in that frame. The lines
+  are read from the sound tracks' segments, so no definition runs. A row with only a
+  sound is not `empty`. Under `--json` the sounds are flat on the description,
+  `sounds: [{ id, name, start, end, startedThisFrame }]` in row order, beside `rows`;
+  with `--row` or `--ghost` they are that row's alone.

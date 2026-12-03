@@ -340,7 +340,11 @@ export default scene({ rows: 2 }, (stage) => {
   parameter name. Every sound is synthesised in code at 48 kHz mono: there is no audio
   file input. `check` lists the sounds as cues with their peaks and warns when the mix
   clips (`ERR_CHECK_SOUND_CLIPS`); `render` adds an AAC track, using ffmpeg's own `aac`
-  encoder (`ERR_ENV_NO_AAC` without it).
+  encoder (`ERR_ENV_NO_AAC` without it). `frame`, `sheet` and `check --at` list the
+  sounds sounding at each frame described, and `catalog` lists every sound with its
+  `length:`; `catalog --images` draws `sound.<name>.png`, its waveform over its
+  spectrogram, and `check --defs` and `catalog --defs` take a `defineSound` export as
+  they take any other item.
 
 ```ts
 import { defineSound, scene } from "charade";

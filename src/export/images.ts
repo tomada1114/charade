@@ -9,6 +9,7 @@ import {
   rowAspect,
   sheetLayout,
 } from "../check/sheet.js";
+import { drawSoundImage, soundImageLayout } from "../check/sound-image.js";
 import type { DrawingContext } from "../draw/context.js";
 import { drawFrame, idOf } from "../draw/frame.js";
 import { CharadeError } from "../errors.js";
@@ -121,6 +122,23 @@ export async function writeSheetImage(
   }));
   const png = await raster.composite(layout.width, layout.height, parts, (ctx) => {
     drawSheetLabels(ctx, layout);
+  });
+  await write(out, png);
+}
+
+/**
+ * Writes the image of a sound's sample: the waveform and spectrogram of the sample
+ * scene's mix over a time axis with frame ticks at its fps.
+ */
+export async function writeSoundImage(
+  samples: Float32Array,
+  fps: number,
+  out: string,
+  { raster, write }: Pick<ImageEnvironment, "raster" | "write">,
+): Promise<void> {
+  const layout = soundImageLayout();
+  const png = await raster.png(layout.width, layout.height, (ctx) => {
+    drawSoundImage(ctx, samples, fps, layout);
   });
   await write(out, png);
 }

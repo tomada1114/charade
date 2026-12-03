@@ -19,7 +19,9 @@ import {
   catalogItem,
   describeRig,
   formatCatalog,
+  type ItemDefinition,
   sampleFrames,
+  SampleFailedError,
   sampleImageName,
   sampleScene,
   selectItems,
@@ -27,6 +29,7 @@ import {
 import { soundCues } from "./audio/mix.js";
 import { describeState, formatState, type StateDescription } from "./check/describe.js";
 import { formatSounds } from "./check/sounds.js";
+import { sampleTrack } from "./check/sound-image.js";
 import {
   type CheckReport,
   checkReport,
@@ -60,6 +63,7 @@ import {
   writeGhostImage,
   writeOutput,
   writeSheetImage,
+  writeSoundImage,
 } from "./export/images.js";
 import {
   loadDefinitions,
@@ -80,7 +84,6 @@ import {
   writeVideo,
 } from "./export/video.js";
 import { watchGlobals } from "./export/watch.js";
-import type { Definition } from "./scene/define.js";
 import type { Scene } from "./scene/scene.js";
 
 const NAME = "charade";
@@ -1088,7 +1091,13 @@ async function runSheet(
     const state = describeState(scene, frame);
     return row === undefined
       ? state
-      : { ...state, rows: state.rows.filter((shown) => shown.row === row) };
+      : {
+          ...state,
+          rows: state.rows.filter((shown) => shown.row === row),
+          sounds: state.sounds.filter((sound) =>
+            sound.id.startsWith(`row${String(row)}/`),
+          ),
+        };
   });
   return imagesOutcome(scene, [out], states, text);
 }
@@ -1192,7 +1201,7 @@ export async function runSceneCommand(
 export type DefinitionsLoader = (
   file: string,
   notice: (line: string) => void,
-) => Promise<readonly Definition[]>;
+) => Promise<readonly ItemDefinition[]>;
 
 /** What `catalog` and `check --defs` need from this machine. */
 export interface VocabularyEnvironment extends ImageEnvironment {
@@ -1202,6 +1211,20 @@ export interface VocabularyEnvironment extends ImageEnvironment {
   readonly mkdir: FolderMaker;
   /** Receives each notice line, without its newline. */
   readonly notice: (line: string) => void;
+}
+
+/**
+ * The mix of a sound's sample scene. `catalog` does not check a sample, so a sound
+ * that throws while it is synthesised fails the command as a sample that throws does.
+ *
+ * @throws SampleFailedError when synthesising throws.
+ */
+function soundSample(definition: ItemDefinition, built: Scene): Float32Array {
+  try {
+    return sampleTrack(built);
+  } catch (error) {
+    throw new SampleFailedError(definition.kind, definition.name, error);
+  }
 }
 
 /**
@@ -1237,6 +1260,16 @@ async function runCatalog(
         continue;
       }
       const out = path.join(folder, sampleImageName(definition));
+      if (definition.kind === "sound") {
+        await writeSoundImage(
+          soundSample(definition, built),
+          built.timeline.fps,
+          out,
+          environment,
+        );
+        written.push({ kind: definition.kind, name: definition.name, path: out });
+        continue;
+      }
       const target = output(
         environment,
         await textSetup(built, defs ?? folder, environment, true),

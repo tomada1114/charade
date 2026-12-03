@@ -78,6 +78,17 @@ ever an input.
   per 10 ms window from the track's start, the last window shorter. dBFS is
   `20 log10(level)`, `null` for silence. A built-in's peak at default params is at most
   −6 dBFS (0.501), at any seed, row and occurrence.
+- The spectrogram a sound image draws is `spectrogram` in `src/audio/spectrum.ts`, a
+  pure iterative radix-2 FFT written here rather than a dependency: periodic Hann
+  windows of 1024 samples (21 ms, bins 46.875 Hz wide) every 256 samples, the first at
+  sample 0 and the last the first to reach the end, zeros past it. A level is absolute,
+  `|X| × 4 / 1024` so a full-scale sine on a bin's centre reads 0 dB, clamped to −90 dB
+  before the logarithm and to 0 dB after: silence is −90 everywhere and nothing is
+  divided by zero, and the image is never normalised to its own loudest bin, which would
+  make a quiet sound look loud. At 50–200 Hz that is about four bins, so a low sweep
+  such as `thud`'s reads as a band rather than a line; the window stays 1024 for time
+  resolution at a frame's scale. `envelopeOf` beside it is the waveform's min/max per
+  pixel column.
 - A sound's sample record is the RMS (`Math.round(v × 1e4)`) and zero crossings per 10
   ms window of its sample's mix, never raw PCM: the last digit of a computed float is
   not stable across engines, and a snapshot of 48 000 numbers a second is no diff to

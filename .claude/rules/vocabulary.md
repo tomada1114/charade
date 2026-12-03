@@ -87,8 +87,9 @@ never repeats it. This rule holds only what is true inside this repository.
   so the timeline knows the segment's end while the scene is built. `synthesize` gets a
   `SoundContext` (`.claude/rules/audio.md`), the resolved parameters and a `Moment`. A
   sound is a sixth kind, `sound`, in `ItemKind`, but its definition type is not in the
-  `Definition` union of the five drawn kinds: the catalog and `--defs` do not list
-  sounds yet, and the union is what they read.
+  public `Definition` union of the five drawn kinds. The catalog and `--defs` list and
+  check sounds through the internal `ItemDefinition`, which adds it
+  (`.claude/rules/export.md` § Commands).
 - A parameter's spelling: `number` takes `min`, `max` (both inclusive, either optional)
   and `unit`; `enum` takes `values`, a non-empty list without repeats; `color` is any
   non-empty string; `point` is `{ x, y }` with finite numbers; `prop` has no default.
@@ -228,7 +229,8 @@ never repeats it. This rule holds only what is true inside this repository.
   prop with a moving part (`lever`, `cart`) shows its start state there, and a sample
   that gives the prop a `duration` ending with the sample has no prop in its last frame,
   so that image and record would be empty. A sound's record is the RMS and zero
-  crossings per 10 ms window of its sample's mix (`.claude/rules/audio.md`), and the
+  crossings per 10 ms window of its sample's mix (`.claude/rules/audio.md`), its image
+  that mix's waveform and spectrogram (`.claude/rules/export.md` § Commands), and the
   file plays every sound at the ends of its parameters and fails on a peak above −6
   dBFS. The same file runs every action alone at the ends of its parameters, under every
   mood and at a short and a long `duration`, and fails on any finding but leaving the

@@ -2,9 +2,8 @@ import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { ITEM_KINDS } from "../check/catalog.js";
+import { ITEM_KINDS, type ItemDefinition } from "../check/catalog.js";
 import { CharadeError, type ItemKind } from "../errors.js";
-import type { Definition } from "../scene/define.js";
 import type { Scene } from "../scene/scene.js";
 import {
   installResolveHook,
@@ -401,15 +400,21 @@ function isScene(value: unknown): value is Scene {
 }
 
 /** Whether `value` has the shape `define…` returns: frozen, with a kind and its method. */
-function isDefinition(value: unknown): value is Definition {
+function isDefinition(value: unknown): value is ItemDefinition {
   if (typeof value !== "object" || value === null || !Object.isFrozen(value)) {
     return false;
   }
   const bag = value as Readonly<Record<string, unknown>>;
   const kind = ITEM_KINDS.find((known) => known === bag["kind"]);
-  const method = kind === "action" || kind === "expression" ? "build" : "draw";
+  const method =
+    kind === "action" || kind === "expression"
+      ? "build"
+      : kind === "sound"
+        ? "synthesize"
+        : "draw";
   return (
     kind !== undefined &&
+    (kind !== "sound" || typeof bag["length"] === "function") &&
     typeof bag["name"] === "string" &&
     typeof bag["description"] === "string" &&
     typeof bag["params"] === "object" &&
@@ -426,8 +431,8 @@ function isDefinition(value: unknown): value is Definition {
  * @throws NoDefinitionsError when there is none, and DuplicateDefinitionError when
  * two of them share a kind and a name.
  */
-export function definitionsFrom(module: unknown): Definition[] {
-  const found = new Set<Definition>();
+export function definitionsFrom(module: unknown): ItemDefinition[] {
+  const found = new Set<ItemDefinition>();
   if (typeof module === "object" && module !== null) {
     for (const exported of Object.values(module)) {
       if (isDefinition(exported)) {
@@ -516,6 +521,6 @@ export async function loadScene(file: string, options: LoadOptions): Promise<Sce
 export async function loadDefinitions(
   file: string,
   options: LoadOptions,
-): Promise<Definition[]> {
+): Promise<ItemDefinition[]> {
   return definitionsFrom(await loadModule(file, options));
 }
