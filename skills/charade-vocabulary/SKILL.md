@@ -234,8 +234,8 @@ a short `wait`, the action with whatever prop it needs, and a `wait`.
 
 - A prop or a backdrop: put it in without a `duration`, a prop twice if two settings
   look different, and add `stage.actor().wait(1)` for scale and for the sample's length.
-  The image is the sample's last frame, which an item whose `duration` has ended is not
-  in.
+  The image is the sample's first frame: a prop with a moving part shows its start state
+  there, and an item whose `duration` has ended is not in the last one.
 - An expression: `actor.express(item, { duration: 1 })`. An effect: a `duration` and the
   `on` it is meant for, on an actor doing something it goes with for as long.
 - A sound: `stage.sound(item, { at: 0.1 })`, a little silence first so the onset shows.
