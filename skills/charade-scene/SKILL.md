@@ -186,8 +186,8 @@ You cannot hear, so:
   spectrogram, louder darker, with a tick at every frame. Look at it to learn a sound's
   shape before timing it.
 - Some built-ins make their own sound, and their descriptions say which and when: a
-  `throw` whooshes at its release, an `impact`, `speedLines` or `sparkle` plays once at
-  its start, and `walk` and `run` tap a `step` at each footfall only with
+  `throw` whooshes at its release, an `impact`, `speedLines`, `sparkle` or `sweat` plays
+  once at its start, and `walk` and `run` tap a `step` at each footfall only with
   `footsteps: true`. Do not add a second sound on the same beat. `volume` on `do` or
   `effect` scales every sound the item makes, and `volume: 0` mutes it; it multiplies a
   sound's own volume, so it can clip.

@@ -440,33 +440,49 @@ These set the conventions the later items follow.
   trails to the left. On a left-facing actor the engine mirrors it with the figure;
   `moving` is for a subject that moves the other way than it faces, or a point.
 
-## The six sounds
+## The fourteen sounds
 
-- `pop`, `whoosh`, `thud`, `ding`, `sparkle` and `step` are
-  `src/vocabulary/sounds/<name>.ts`, each built from `tone`, `noise` and `partials`
-  alone. `step` is a soft footfall, a low thump under a muffled knock 0.06 s long with
-  no parameter, its peak well under −6 dBFS so a walk's footsteps stay beneath every
-  other sound.
+- `pop`, `whoosh`, `thud`, `ding`, `sparkle`, `step`, `boing`, `slideUp`, `slideDown`,
+  `buzzer`, `tada`, `click`, `drip` and `gaan` are `src/vocabulary/sounds/<name>.ts`,
+  each built from `tone`, `noise` and `partials` alone. `step` is a soft footfall, a low
+  thump under a muffled knock 0.06 s long with no parameter, its peak well under −6 dBFS
+  so a walk's footsteps stay beneath every other sound.
+- The eight of #114: `boing` (a spring, 0.5 s), `slideUp` and `slideDown` (a slide
+  whistle two octaves up or down, 0.6 s), `buzzer` (two detuned low squares, 0.5 s),
+  `tada` (two bell-like notes, the second a fifth up 0.12 s in, 0.9 s), `click` (a dry
+  tick, 0.015 s, no parameter), `drip` (a sine blip springing up, 0.1 s) and `gaan` (a
+  sour low chord struck once, ringing down over 1.5 s); each but `click` takes `pitch`.
+- `slideUp` and `slideDown` take `length`, 0.2 to 2 s, default 0.6: their own parameter,
+  which `length(params)` returns, so `duration` still only cuts them short.
+- A tone's vibrato has one depth, so `boing`'s wobble that dies away is five pieces of
+  one falling glide, each about one 10 Hz vibrato cycle with a shallower depth than the
+  last. A tone starts at phase 0, so each piece ends where the one before it has come
+  round to a whole cycle (worked out in `synthesize`, two Newton steps on the summed
+  phase) and the wave runs on through the join without a click.
+- `partials` strikes only at the sound's start, so `tada`'s first note is `partials` and
+  its second, later note is sine tones at the same overtone ratios.
 - A description says what the sound is like, as what a listener would name it (a bubble,
   air rushing past, something heavy landing), and where its onset is, since a sound is
   timed to a frame: `whoosh` has no sharp onset and is loudest about 40% in, so it
-  starts a little before the fastest frame; the other four start on the frame they mark.
+  starts a little before the fastest frame; `tada`'s second note lands 0.12 s in, so it
+  starts just before the reveal; the others start on the frame they mark.
 - Each is normalised so its peak at any parameter value is at most −6 dBFS (0.501), so
   two built-ins at volume 1 played together do not clip. A parameter scales one quality:
-  `pitch` (`pop`, `ding`), `speed` (`whoosh`, shorter when faster), `weight` (`thud`,
-  lower and longer when heavier) and `count` (`sparkle`'s ticks).
+  `pitch` (`pop`, `ding` and the eight of #114 but `click`), `speed` (`whoosh`, shorter
+  when faster), `weight` (`thud`, lower and longer when heavier), `count` (`sparkle`'s
+  ticks) and `length` (`slideUp`'s and `slideDown`'s glide).
 - What varies between plays comes from the keyed source, so `sparkle`'s pitches differ
   per occurrence and per seed, and are the same at every render.
 
 ## The built-ins that make sound
 
-- `throw` plays `whoosh` from its mark `release`; the effects `impact`, `speedLines` and
-  `sparkle` play `thud`, `whoosh` and `sparkle` once, at their start (0 in their time),
-  however long they are shown; `walk` and `run` play `step` at each foot's landing, the
-  near foot's first, only when their boolean `footsteps` is `true`. It defaults to
-  `false`, since footsteps on every walk would bury every other sound; `stride` returns
-  the landing times and `footsteps` in `actions/walk.ts` plays them, so `push` and
-  `carry`, which walk with `stride` too, stay silent. The other actions and `sweat` make
+- `throw` plays `whoosh` from its mark `release`; the effects `impact`, `speedLines`,
+  `sparkle` and `sweat` play `thud`, `whoosh`, `sparkle` and `drip` once, at their start
+  (0 in their time), however long they are shown; `walk` and `run` play `step` at each
+  foot's landing, the near foot's first, only when their boolean `footsteps` is `true`.
+  It defaults to `false`, since footsteps on every walk would bury every other sound;
+  `stride` returns the landing times and `footsteps` in `actions/walk.ts` plays them, so
+  `push` and `carry`, which walk with `stride` too, stay silent. The other actions make
   no sound.
 - Each item's description names the sound it makes and when, and that `volume` scales it
   and 0 mutes it. A sample record of an action or effect adds its cue list and its mix's

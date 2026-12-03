@@ -219,8 +219,9 @@ is written.
 ### Sound
 
 A scene can play short sound effects, synthesised in code: there are no audio files to
-find or license. Six are built in, `pop`, `whoosh`, `thud`, `ding`, `sparkle` and
-`step`, and each starts at `at` and plays for its own length:
+find or license. Fourteen are built in, `pop`, `whoosh`, `thud`, `ding`, `sparkle`,
+`step`, `boing`, `slideUp`, `slideDown`, `buzzer`, `tada`, `click`, `drip` and `gaan`,
+and each starts at `at` and plays for its own length:
 
 ```ts
 import { scene } from "charade";
@@ -242,10 +243,10 @@ silent. A sound of your own is a `defineSound` with a `synthesize` that calls `t
 `noise` and `partials`.
 
 Some built-ins make their own sound: `throw` whooshes at its release, the effects
-`impact`, `speedLines` and `sparkle` play a `thud`, a `whoosh` and a `sparkle` at their
-start, and `walk` and `run` play a `step` at each footfall when you ask with
-`footsteps: true`. `volume` on `do` and `effect` scales an item's sounds, and `0` mutes
-them:
+`impact`, `speedLines`, `sparkle` and `sweat` play a `thud`, a `whoosh`, a `sparkle` and
+a `drip` at their start, and `walk` and `run` play a `step` at each footfall when you
+ask with `footsteps: true`. `volume` on `do` and `effect` scales an item's sounds, and
+`0` mutes them:
 
 ```ts
 import { scene } from "charade";

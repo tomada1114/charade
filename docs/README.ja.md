@@ -117,8 +117,8 @@ npx charade render idea.ts   # idea.mp4
 ### 効果音
 
 シーンでは短い効果音を鳴らせます。音はコードで合成するので、音声ファイルを探したりライセンスを確かめたりする必要はありません。組み込みは
-`pop`、`whoosh`、`thud`、`ding`、`sparkle`、`step` の 6 つで、どれも `at`
-の時刻に始まり、それぞれの長さだけ鳴ります。
+`pop`、`whoosh`、`thud`、`ding`、`sparkle`、`step`、`boing`、`slideUp`、`slideDown`、`buzzer`、`tada`、`click`、`drip`、`gaan`
+の 14 個で、どれも `at` の時刻に始まり、それぞれの長さだけ鳴ります。
 
 ```ts
 import { scene } from "charade";
@@ -140,8 +140,8 @@ kHz、モノラル）にまとめて書き出し、音のないシーンは無�
 `defineSound` で作り、`synthesize` の中で `tone`・`noise`・`partials` を呼びます。
 
 組み込みの中には自分で音を出すものがあります。`throw` は手を離す瞬間に
-`whoosh`、エフェクトの `impact`・`speedLines`・`sparkle` は始まりにそれぞれ
-`thud`・`whoosh`・`sparkle` を鳴らし、`walk` と `run` は `footsteps: true`
+`whoosh`、エフェクトの `impact`・`speedLines`・`sparkle`・`sweat` は始まりにそれぞれ
+`thud`・`whoosh`・`sparkle`・`drip` を鳴らし、`walk` と `run` は `footsteps: true`
 を指定すると足が着くたびに `step` を鳴らします。`do` と `effect` の `volume`
 でその音量を変えられ、`0` にすると消音になります。
 
