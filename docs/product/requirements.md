@@ -170,10 +170,10 @@
 | `charade sheet <scene.ts>`                      | writes a contact sheet PNG of frames across the scene                 | no           |
 | `charade catalog`                               | lists the installed vocabulary for an agent, and writes sample images | no           |
 
-- `npx charade render scene.ts` works in an empty folder: Node's built-in type stripping
-  loads the scene, and the CLI resolves `import "charade"` to itself. No transpiler is a
-  dependency. Consequence: scene files cannot use TypeScript syntax that needs
-  transformation (`enum`, parameter properties, namespaces).
+- `npx @tomada1114/charade render scene.ts` works in an empty folder: Node's built-in
+  type stripping loads the scene, and the CLI resolves `import "charade"` to itself. No
+  transpiler is a dependency. Consequence: scene files cannot use TypeScript syntax that
+  needs transformation (`enum`, parameter properties, namespaces).
 - Published Node floor: `>=24`.
 - ffmpeg is not bundled. `render` calls the `ffmpeg` on `PATH`; when there is none it
   prints how to install it for the current OS and exits non-zero without writing partial

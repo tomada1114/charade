@@ -16,8 +16,9 @@ stay free of Node-only modules.
 
 - The CLI registers a resolve-only hook with `module.registerHooks()` that maps the
   exact specifier `charade`, from any importer, to the running CLI's own copy, then
-  imports the scene file. This is what makes `npx charade render scene.ts` work in an
-  empty folder with no flag. Node strips the types; this package transforms nothing.
+  imports the scene file. This is what makes `npx @tomada1114/charade render scene.ts`
+  work in an empty folder with no flag. Node strips the types; this package transforms
+  nothing.
 - It is always the CLI's own copy, also when the folder has another version installed:
   the timeline must not cross a version boundary. A differing local version gets one
   line on stderr naming both, and the run continues.
@@ -42,7 +43,8 @@ stay free of Node-only modules.
   URL and records each failed resolution (specifier, importer, the error instance that
   `import()` rejects with), so a fix line names the specifier as written without reading
   Node's message. The local version is read from the scene folder's resolution of
-  `charade/package.json`, before the hook is registered, without importing it.
+  `@tomada1114/charade/package.json` (the published name; a scene still imports the bare
+  `charade`), before the hook is registered, without importing it.
 - The loader is `src/export/loader.ts`, keyed on Node's `code`: `ERR_MODULE_NOT_FOUND`
   with a `url` and an existing `.ts` twin is `ERR_LOAD_HELPER_EXTENSION` (its fix names
   the `.ts` specifier), without a twin `ERR_LOAD_MODULE_NOT_FOUND`, and without a `url`

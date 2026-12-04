@@ -2,8 +2,8 @@
 
 How a scene is written by hand, and everything the package exports. For what charade is
 and how to start, see the [README](../README.md). An agent does not need this page: the
-[scene skill](../skills/charade-scene/SKILL.md) and `npx charade catalog` give it what
-it needs.
+[scene skill](../skills/charade-scene/SKILL.md) and `npx @tomada1114/charade catalog`
+give it what it needs.
 
 ## Writing a scene
 

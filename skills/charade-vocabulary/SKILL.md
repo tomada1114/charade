@@ -21,10 +21,11 @@ The flow is one line: **add a file → rebuild the index → check → catalog �
 sample images and fix → commit.** Rebuilding the index is for a built-in only; your own
 project registers nothing.
 
-Before writing, run `npx charade catalog` and read it. It may already have the item, or
-one whose parameters cover the case. The `rig` section at its end is what an action or
-expression is written against: joints with limits, effectors, face channels,
-conventions. `npx charade catalog <name> --images` shows how a similar built-in looks.
+Before writing, run `npx @tomada1114/charade catalog` and read it. It may already have
+the item, or one whose parameters cover the case. The `rig` section at its end is what
+an action or expression is written against: joints with limits, effectors, face
+channels, conventions. `npx @tomada1114/charade catalog <name> --images` shows how a
+similar built-in looks.
 
 ## The file
 
@@ -244,12 +245,13 @@ a short `wait`, the action with whatever prop it needs, and a `wait`.
 
 In your own project, with the items in `wave.ts`:
 
-1. `npx charade check --defs wave.ts` builds every item's sample and checks it like a
-   scene. Do what each `fix:` line says. An item without a sample is the warning
-   `ERR_DEFINE_NO_SAMPLE`: nothing of it was checked.
-2. `npx charade catalog --defs wave.ts` prints the items as the next agent will read
-   them. Rewrite a description or a `doc` that would not let you use the item unseen.
-3. `npx charade catalog --defs wave.ts --images` writes
+1. `npx @tomada1114/charade check --defs wave.ts` builds every item's sample and checks
+   it like a scene. Do what each `fix:` line says. An item without a sample is the
+   warning `ERR_DEFINE_NO_SAMPLE`: nothing of it was checked.
+2. `npx @tomada1114/charade catalog --defs wave.ts` prints the items as the next agent
+   will read them. Rewrite a description or a `doc` that would not let you use the item
+   unseen.
+3. `npx @tomada1114/charade catalog --defs wave.ts --images` writes
    `charade-catalog/<kind>.<name>.png` for each: a contact sheet of twelve frames for an
    action or an effect, a waveform over a spectrogram for a sound, one frame for the
    others. Open every one.
