@@ -125,8 +125,8 @@ npx @tomada1114/charade check rock.ts
 
 ## Get started
 
-Requires Node.js 24 or newer, and an agent that reads
-[Agent Skills](https://agentskills.io), such as Claude Code.
+Requires Node.js 24 or newer, and any AI coding agent that reads
+[Agent Skills](https://agentskills.io): Claude Code, Codex and others.
 
 **1. Install ffmpeg**, which writes the MP4 (skip this if `ffmpeg -version` works):
 
@@ -139,8 +139,11 @@ winget install Gyan.FFmpeg     # Windows
 **2. Add the skills** to your agent:
 
 ```sh
-npx skills add tomada1114/charade
+npx skills add tomada1114/charade --skill charade-scene charade-vocabulary
 ```
+
+It asks which of your agents to add them to. `--skill` picks the two skills charade
+ships and leaves out the ones this repository uses for its own development.
 
 **3. Ask for a clip.** Open your agent in an empty folder and say:
 
@@ -149,6 +152,15 @@ npx skills add tomada1114/charade
 
 That's it. charade itself needs no install; the agent runs it with `npx` and tells you
 where `idea.mp4` is.
+
+More one-line prompts to try:
+
+- `Make a charade clip: someone pushes a rock that won't budge, gives up and sits down.`
+- `Use charade to compare two rows: carrying a box by hand, then wheeling it on a cart.`
+- `Make a 5-second charade clip for a slide: a lightbulb pops on with a ding.`
+- `Make a charade clip of someone late for work, running and sweating.`
+- `In idea.ts, make the cheer bigger and add a ding when the idea comes.`
+- `charade has no umbrella; add one and make a clip of someone opening it.`
 
 Tips for asking:
 
