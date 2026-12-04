@@ -2,7 +2,18 @@
   "name": "@tomada1114/charade",
   "version": "0.1.0",
   "description": "Short 2D animations where stick figures act out an idea — written as code by AI agents.",
-  "keywords": [],
+  "keywords": [
+    "animation",
+    "2d-animation",
+    "stick-figure",
+    "video",
+    "mp4",
+    "explainer",
+    "ai-agent",
+    "agent-skills",
+    "claude-code",
+    "typescript"
+  ],
   "license": "MIT",
   "author": "tomada (https://x.com/muscle_coding)",
   "repository": {
