@@ -62,24 +62,45 @@ export class ReleaseError extends Error {
 const LEVELS = /** @type {const} */ (["patch", "minor", "major"]);
 
 /**
- * Read the bump level from the command line; none means `patch`.
+ * @typedef {object} ReleaseOptions
+ * @property {Level} level - The bump; `patch` when none is named.
+ * @property {boolean} force - Release even when no commit since the last tag is one
+ * a consumer would notice, such as a change to the package's metadata alone.
+ */
+
+/**
+ * Read the bump level and `--force` from the command line, in either order.
  *
  * @param {readonly string[]} argv
- * @returns {Level}
+ * @returns {ReleaseOptions}
  */
-export function parseLevel(argv) {
-  if (argv.length === 0) {
-    return "patch";
-  }
-  const [level] = argv;
-  if (argv.length === 1 && LEVELS.some((known) => known === level)) {
-    return /** @type {Level} */ (level);
+export function parseArgs(argv) {
+  const force = argv.includes("--force");
+  const rest = argv.filter((arg) => arg !== "--force");
+  const [level = "patch"] = rest;
+  if (
+    rest.length <= 1 &&
+    argv.length - rest.length <= 1 &&
+    LEVELS.some((known) => known === level)
+  ) {
+    return { level: /** @type {Level} */ (level), force };
   }
   throw new ReleaseError(
     "ERR_RELEASE_ARGUMENT",
-    `expected one of patch, minor, major or nothing, got ${JSON.stringify(argv.join(" "))}.`,
-    "run pnpm release, pnpm release minor or pnpm release major.",
+    `expected one of patch, minor, major or nothing, and optionally --force, got ${JSON.stringify(argv.join(" "))}.`,
+    "run pnpm release, pnpm release minor or pnpm release major, with --force to release metadata alone.",
   );
+}
+
+/**
+ * The changelog section of a forced release with nothing to list.
+ *
+ * @param {string} version
+ * @param {string} date - `YYYY-MM-DD`.
+ * @returns {string}
+ */
+export function metadataSection(version, date) {
+  return `## [${version}] - ${date}\n\n### Changed\n\n- Package metadata only; no change to the code or its API.\n`;
 }
 
 /**
@@ -300,9 +321,10 @@ function must(run, command, args, next, options) {
  *
  * @param {Level} level
  * @param {ReleaseIo} io
+ * @param {boolean} [force] - Release with nothing to list (`--force`).
  * @returns {Promise<string>} The version released.
  */
-export async function release(level, io) {
+export async function release(level, io, force = false) {
   const { run, log, root } = io;
   const git = (
     /** @type {readonly string[]} */ args,
@@ -379,14 +401,15 @@ export async function release(level, io) {
     .split("\n")
     .filter((line) => line !== "");
   const date = io.now().toISOString().slice(0, 10);
-  const section = changelogSection(subjects, next, date);
-  if (section === undefined) {
+  const listed = changelogSection(subjects, next, date);
+  if (listed === undefined && !force) {
     throw new ReleaseError(
       "ERR_RELEASE_NOTHING",
       `no feat, fix, perf, deps or security commit since ${lastTag}.`,
-      "there is nothing a consumer would notice; release when there is.",
+      "release when there is one, or run pnpm release --force when only the package's metadata (keywords, description) changed.",
     );
   }
+  const section = listed ?? metadataSection(next, date);
 
   const branch = `release/${nextTag}`;
   log(`release: ${current} -> ${next} on ${branch}`);
@@ -433,7 +456,7 @@ export async function release(level, io) {
     const body = path.join(workspace, "body.md");
     writeFileSync(
       body,
-      `## Summary\n\nRelease ${next}, cut by \`pnpm release ${level}\`.\n\n${section}\n## Release impact\n\nRelease impact: yes — ${level.toUpperCase()}. Publishes ${next}.\n`,
+      `## Summary\n\nRelease ${next}, cut by \`pnpm release ${level}${force ? " --force" : ""}\`.\n\n${section}\n## Release impact\n\nRelease impact: yes — ${level.toUpperCase()}. Publishes ${next}.\n`,
     );
     url =
       must(
@@ -552,16 +575,21 @@ export function runCommand(command, args, options = {}) {
  */
 export async function main(argv, io = {}) {
   try {
-    await release(parseLevel(argv), {
-      run: runCommand,
-      sleep: (ms) => delay(ms),
-      now: () => new Date(),
-      log: (line) => {
-        console.log(line);
+    const { level, force } = parseArgs(argv);
+    await release(
+      level,
+      {
+        run: runCommand,
+        sleep: (ms) => delay(ms),
+        now: () => new Date(),
+        log: (line) => {
+          console.log(line);
+        },
+        root: repoRoot,
+        ...io,
       },
-      root: repoRoot,
-      ...io,
-    });
+      force,
+    );
     return 0;
   } catch (error) {
     if (error instanceof ReleaseError) {

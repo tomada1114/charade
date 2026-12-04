@@ -52,6 +52,7 @@ From a clean `main` that matches `origin/main`, a maintainer runs:
 pnpm release          # patch: 0.1.0 -> 0.1.1
 pnpm release minor    # 0.1.0 -> 0.2.0
 pnpm release major    # 0.1.0 -> 1.0.0
+pnpm release --force  # also when only metadata changed (keywords, description)
 ```
 
 `scripts/release.mjs` bumps `package.json`, writes the `CHANGELOG.md` section from the
@@ -61,8 +62,9 @@ breaking change; other types are left out), opens the release pull request, merg
 once every check has passed, and pushes the annotated tag. `release.yml` then publishes
 from that tag once the `release` environment is approved. It stops, saying what to do
 next, when `main` is not clean and current, the last version has no tag, the next tag
-exists, or nothing since the last tag is a change a consumer would notice. A prerelease
-is cut by hand ("Cutting a prerelease" below).
+exists, or nothing since the last tag is a change a consumer would notice. `--force`
+releases anyway, for a change only to the published metadata: the changelog then says
+"Package metadata only". A prerelease is cut by hand ("Cutting a prerelease" below).
 
 ## First release
 
