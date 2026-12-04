@@ -1,3 +1,4 @@
+import { SAMPLE_RATE } from "../audio/context.js";
 import type { Finding, FindingCollector, Severity } from "../check/findings.js";
 import { nearestNames } from "../check/nearest.js";
 import { valueOf, watchReads } from "../check/reads.js";
@@ -23,10 +24,12 @@ import {
   type HoldData,
   type ItemData,
   type LabelData,
+  type Moment,
   type MoveData,
   type PlaceData,
   type PoseData,
   type SayData,
+  type SoundData,
   TEXT_ALIGNS,
   type TextAlign,
   isMotion,
@@ -35,8 +38,8 @@ import { randomSource } from "../timeline/random.js";
 import { type Micros, toSeconds } from "../timeline/time.js";
 import type { Timeline } from "../timeline/timeline.js";
 import type { Vocabulary } from "./builtins.js";
-import { type Definition, allows } from "./define.js";
-import type { Actor, Prop, Row, Span, Stage } from "./handles.js";
+import { type Definition, type SoundDefinition, allows } from "./define.js";
+import type { Actor, Prop, Row, SoundClip, Span, Stage } from "./handles.js";
 import type { Param } from "./params.js";
 import { isRecord, microsOf } from "./values.js";
 
@@ -59,7 +62,8 @@ interface MutableSegment {
     | HoldData
     | MoveData
     | LabelData
-    | SayData;
+    | SayData
+    | SoundData;
 }
 
 /** The face pose an action's `mood` recorded. */
@@ -116,14 +120,37 @@ interface PropState {
   readonly track: MutableTrack;
 }
 
+/**
+ * Any definition a scene call takes. A sound is not in `Definition`, which the catalog
+ * and `--defs` list, until the catalog lists sounds.
+ */
+type AnyDefinition = Definition | SoundDefinition;
+
 /** The definition of `Kind`. */
-type DefinitionOf<Kind extends ItemKind> = Extract<Definition, { readonly kind: Kind }>;
+type DefinitionOf<Kind extends ItemKind> = Extract<
+  AnyDefinition,
+  { readonly kind: Kind }
+>;
 
 /** Where a finding applies. */
 interface Where {
   readonly row?: number;
   readonly target?: string;
 }
+
+/** Who plays a sound: the scene on a row, or an action or effect from its own start. */
+interface SoundSource {
+  /** The call named in findings. */
+  readonly call: string;
+  /** What `at` is counted from. */
+  readonly offset: Micros;
+  /** The item's `volume`, which multiplies the sound's own. */
+  readonly gain: number;
+  /** An open-ended effect's: a sound at an infinite time is left out without a finding. */
+  readonly open: boolean;
+}
+
+const SCENE_SOUND: SoundSource = { call: "sound", offset: 0, gain: 1, open: false };
 
 interface Phases {
   readonly anticipation: Micros;
@@ -141,10 +168,13 @@ const DRIVE_OPTIONS = [...TIMING, "blend", "mode"];
 const CYCLE_OPTIONS = [...TIMING, "period", "blend", "mode"];
 const DRAW_OPTIONS = [...TIMING, "name"];
 const ACTOR_OPTIONS = ["name"];
-const ACTION_OPTIONS = [...TIMING, "mood", "blend", "mode"];
+const ACTION_OPTIONS = [...TIMING, "mood", "blend", "mode", "volume"];
 const EXPRESS_OPTIONS = [...TIMING, "blend", "mode"];
 const ITEM_OPTIONS: readonly string[] = TIMING;
-const EFFECT_OPTIONS = [...TIMING, "on"];
+const EFFECT_OPTIONS = [...TIMING, "on", "volume"];
+const SOUND_OPTIONS = [...TIMING, "volume"];
+/** A sound's loudest gain: twice its own level, +6 dB. */
+const MAX_VOLUME = 2;
 const ANCHOR_OPTIONS = ["actor", "part", "offset"];
 const PLACE_OPTIONS = ["at", "layer"];
 const PROP_LAYERS = ["behind", "front"] as const;
@@ -172,6 +202,7 @@ const ITEM_METHODS: Readonly<Record<ItemKind, string>> = {
   prop: "prop",
   backdrop: "backdrop",
   effect: "effect",
+  sound: "sound",
 };
 
 /** A value to continue with when a parameter has no default and none was given. */
@@ -230,8 +261,14 @@ function isDefinitionOf<Kind extends ItemKind>(
   if (!isRecord(value) || value["kind"] !== kind) {
     return false;
   }
-  const method = kind === "action" || kind === "expression" ? "build" : "draw";
+  const method =
+    kind === "action" || kind === "expression"
+      ? "build"
+      : kind === "sound"
+        ? "synthesize"
+        : "draw";
   return (
+    (kind !== "sound" || typeof value["length"] === "function") &&
     typeof value["name"] === "string" &&
     isRecord(value["params"]) &&
     Object.values(value["params"]).every(
@@ -247,7 +284,7 @@ function isDefinitionOf<Kind extends ItemKind>(
  * The parameter keys a call may take. When the item could not be resolved its keys are
  * unknown, so every key given is let through rather than reported a second time.
  */
-function knownKeys(definition: Definition | undefined, options: unknown): string[] {
+function knownKeys(definition: AnyDefinition | undefined, options: unknown): string[] {
   if (definition !== undefined) {
     return Object.keys(definition.params);
   }
@@ -350,6 +387,8 @@ export class SceneBuilder {
         this.#shown(this.#stageRow("backdrop"), "backdrop", backdrop, options),
       effect: (effect: unknown, options?: unknown) =>
         this.#shown(this.#stageRow("effect"), "effect", effect, options),
+      sound: (sound: unknown, options?: unknown) =>
+        this.#sound(this.#stageRow("sound"), sound, options),
       row: (index: number) => this.#row(index),
       sync: () => this.#sync(),
     });
@@ -398,7 +437,7 @@ export class SceneBuilder {
 
   /** Row 0 for a call made on the stage itself, which is only right on a one-row scene. */
   #stageRow(
-    call: "actor" | "draw" | "label" | "prop" | "backdrop" | "effect",
+    call: "actor" | "draw" | "label" | "prop" | "backdrop" | "effect" | "sound",
   ): RowState {
     this.#open();
     if (this.#settings.rows > 1 && !this.#rowRequiredReported) {
@@ -441,6 +480,10 @@ export class SceneBuilder {
       effect: (effect: unknown, options?: unknown) => {
         this.#open();
         return this.#shown(row, "effect", effect, options);
+      },
+      sound: (sound: unknown, options?: unknown) => {
+        this.#open();
+        return this.#sound(row, sound, options);
       },
     });
   }
@@ -1179,7 +1222,7 @@ export class SceneBuilder {
    * has no valid handle, since an action cannot move a prop it was not given.
    */
   #resolve(
-    definition: Definition,
+    definition: AnyDefinition,
     bag: Readonly<Record<string, unknown>>,
     offset: Micros,
     where: Where,
@@ -1454,6 +1497,7 @@ export class SceneBuilder {
     const mode =
       bag["mode"] === undefined ? undefined : this.#mode(bag["mode"], "do", where);
     const mood = this.#mood(bag["mood"], where);
+    const gain = this.#volume(bag["volume"], where, "do");
     const start = this.#startOf(actor, "do", bag["at"], where);
     const params =
       action === undefined
@@ -1478,8 +1522,15 @@ export class SceneBuilder {
     actor.moodSlots.push(moodSlot);
     const marks = new Map<string, Micros>();
     if (action !== undefined && params !== undefined) {
+      const sound = this.#soundCall(this.#rows[actor.row] ?? this.#top, {
+        call: "clip.sound",
+        offset: start,
+        gain,
+        open: false,
+      });
       const clip = Object.freeze({
         id: actor.id,
+        sound,
         duration: duration === undefined ? null : toSeconds(duration),
         mood: mood?.name ?? null,
         pose: (channels: unknown, poseOptions?: unknown) =>
@@ -1783,6 +1834,36 @@ export class SceneBuilder {
           : data,
     });
     this.#latest = Math.max(this.#latest, end ?? 0);
+    if (definition.kind === "effect") {
+      const gain = this.#volume(
+        bag["volume"],
+        { row: row.index, target: id },
+        "effect",
+      );
+      // A hand-built definition is checked by shape only; `sounds` is optional.
+      if (typeof (definition.sounds as unknown) === "function") {
+        const clip = this.#soundClip(row, {
+          call: "clip.sound",
+          offset: start,
+          gain,
+          open: end === null,
+        });
+        const moment: Moment = {
+          time: toSeconds(start),
+          duration: end === null ? Infinity : toSeconds(end - start),
+          progress: 0,
+          // The effect's own key, the one its `draw` is handed.
+          random: randomSource({
+            seed: this.#settings.seed,
+            row: row.index,
+            kind,
+            name: definition.name,
+            occurrence: track.occurrence,
+          }),
+        };
+        definition.sounds?.(clip, params as never, moment);
+      }
+    }
     return { track, span };
   }
 
@@ -1878,6 +1959,149 @@ export class SceneBuilder {
       },
       0,
     );
+  }
+
+  /**
+   * Records a sound on `row`: one bounded segment from `at` to the sound's length, or
+   * to `at + duration` when that is sooner. A sound has no cursor.
+   */
+  #sound(
+    row: RowState,
+    item: unknown,
+    options: unknown,
+    source: SoundSource = SCENE_SOUND,
+  ): Span {
+    const { call, offset } = source;
+    const where: Where = { row: row.index };
+    const definition = this.#definition("sound", item, call, where);
+    const bag = this.#options(
+      options,
+      [...SOUND_OPTIONS, ...knownKeys(definition, options)],
+      call,
+      where,
+    );
+    if (source.open && bag["at"] === Infinity) {
+      // An open-ended effect's end: a sound there would never start.
+      return Object.freeze({
+        start: Infinity,
+        end: Infinity,
+        duration: 0,
+        marks: NO_MARKS,
+      });
+    }
+    // `at` is quantised on its own and the item's start added in microseconds, so a
+    // sound at an action's mark starts exactly on it.
+    const start =
+      (this.#seconds(bag["at"], `${call}'s options.at`, where) ?? 0) + offset;
+    const local = (end: Micros): Span => spanOf(start - offset, end - offset);
+    let cut = this.#seconds(bag["duration"], `${call}'s options.duration`, where);
+    // One sample is the shortest a sound plays: `µs × SAMPLE_RATE < 1e6` is shorter.
+    if (cut !== undefined && cut * SAMPLE_RATE < 1_000_000) {
+      this.#report(
+        "ERR_SCENE_OUT_OF_RANGE",
+        `${call}'s options.duration is shorter than one sample; the whole sound was used.`,
+        "Give duration at least 1/48000 s, or leave it out to play the whole sound.",
+        where,
+      );
+      cut = undefined;
+    }
+    if (definition === undefined) {
+      return local(start);
+    }
+    const key = JSON.stringify(["sound", definition.name]);
+    const occurrence = row.occurrences.get(key) ?? 0;
+    const id = `row${String(row.index)}/sound/${definition.name}/${String(occurrence)}`;
+    const target: Where = { row: row.index, target: id };
+    // Multiplied and not clamped again: a loud item over a loud sound may clip, which
+    // `check` reports rather than the scene quietly changing what was written.
+    const volume = this.#volume(bag["volume"], target, call) * source.gain;
+    const params = this.#resolve(definition, bag, 0, target) ?? {};
+    let given: unknown;
+    try {
+      given = definition.length(params as never);
+    } catch {
+      this.#report(
+        "ERR_SCENE_SOUND_FAILED",
+        `The length of the sound ${definition.name} threw; it was not played.`,
+        "Make the sound's length(params) return a number of seconds without throwing.",
+        target,
+      );
+      return local(start);
+    }
+    const length = microsOf(given);
+    if (length === undefined || length * SAMPLE_RATE < 1_000_000) {
+      this.#report(
+        "ERR_SCENE_OUT_OF_RANGE",
+        `The length of the sound ${definition.name} is not a positive number of seconds; it was not played.`,
+        "Make the sound's length(params) return a finite number of seconds above 0.",
+        target,
+      );
+      return local(start);
+    }
+    const end = start + Math.min(cut ?? length, length);
+    const track = this.#track(row, "sound", definition.name);
+    const data: SoundData = {
+      kind: "sound",
+      name: definition.name,
+      // A built-in named by a string is found again by its name; nothing to keep.
+      definition: typeof item === "string" ? null : definition,
+      params,
+      volume: volume + 0,
+    };
+    track.segments.push({ start, end, data });
+    this.#latest = Math.max(this.#latest, end);
+    return local(end);
+  }
+
+  /** The `SoundClip` an item plays its sounds on, from `offset`, scaled by `gain`. */
+  #soundClip(row: RowState, source: SoundSource): SoundClip {
+    return Object.freeze({ sound: this.#soundCall(row, source) }) as SoundClip;
+  }
+
+  #soundCall(
+    row: RowState,
+    source: SoundSource,
+  ): (sound: unknown, options?: unknown) => Span {
+    return (sound, options) => {
+      this.#open();
+      return this.#sound(row, sound, options, source);
+    };
+  }
+
+  /** A volume from `raw`: 1 when left out, clamped into 0..2 with a finding. */
+  #volume(raw: unknown, where: Where, call: string): number {
+    if (raw === undefined) {
+      return 1;
+    }
+    if (typeof raw !== "number") {
+      this.#report(
+        "ERR_SCENE_INVALID_VALUE",
+        `${call}'s options.volume is not a number; 1 was used.`,
+        `Give volume a linear gain from 0 to ${String(MAX_VOLUME)}.`,
+        where,
+      );
+      return 1;
+    }
+    if (!Number.isFinite(raw)) {
+      this.#report(
+        "ERR_SCENE_OUT_OF_RANGE",
+        `${call}'s options.volume is not a finite number; 1 was used.`,
+        `Give volume a linear gain from 0 to ${String(MAX_VOLUME)}.`,
+        where,
+      );
+      return 1;
+    }
+    const clamped = Math.min(Math.max(raw, 0), MAX_VOLUME) + 0;
+    if (clamped !== raw + 0) {
+      this.#report(
+        "ERR_SCENE_OUT_OF_RANGE",
+        `${call}'s options.volume is ${String(raw)}, outside 0 to ${String(MAX_VOLUME)}; ${String(clamped)} was used.`,
+        `Give volume a linear gain from 0 to ${String(MAX_VOLUME)}.`,
+        where,
+        { measured: { value: raw, min: 0, max: MAX_VOLUME } },
+      );
+    }
+    return clamped;
   }
 
   #shown(

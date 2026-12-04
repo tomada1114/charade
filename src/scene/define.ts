@@ -5,14 +5,16 @@ import {
   type ItemKind,
   ReservedParameterError,
 } from "../errors.js";
-import type { DrawMoment } from "../timeline/segments.js";
-import type { Clip, Stage } from "./handles.js";
+import type { SoundContext } from "../audio/context.js";
+import type { DrawMoment, Moment } from "../timeline/segments.js";
+import type { Clip, SoundClip, Stage } from "./handles.js";
 import {
   type Param,
   PARAM_TYPES,
   type ParamSpec,
   EFFECT_RESERVED_PARAM,
   RESERVED_PARAMS,
+  VOLUME_RESERVED_PARAM,
   type ResolvedParams,
 } from "./params.js";
 import { deepFreeze, isRecord } from "./values.js";
@@ -161,6 +163,48 @@ export interface EffectDefinition<
 > extends DrawnDefinition<P> {
   /** Marks the value as an effect definition. */
   readonly kind: "effect";
+  /**
+   * Records the sounds the effect makes, once, when `row.effect` is recorded. Without
+   * it the effect is silent.
+   *
+   * @param clip - Plays sounds on the effect's row, with time 0 at the effect's start.
+   * @param params - Every parameter, defaults filled in.
+   * @param moment - The scene time the effect starts at, its duration (`Infinity` when
+   *   it is open-ended), `progress` 0, and its random source.
+   */
+  sounds?(clip: SoundClip, params: ResolvedParams<P>, moment: Moment): void;
+}
+
+/**
+ * A sound: a short synthesised sound a row plays with `row.sound`.
+ *
+ * @remarks
+ * Made by {@link defineSound}. A sound is synthesised once, from its parameters, into
+ * a buffer `length(params)` seconds long; nothing is read from a file.
+ *
+ * @public
+ */
+export interface SoundDefinition<
+  P extends ParamSpec = ParamSpec,
+> extends DefinitionBase<P> {
+  /** Marks the value as a sound definition. */
+  readonly kind: "sound";
+  /**
+   * How long the sound lasts, in seconds, worked out without synthesising it. It is
+   * what lengthens the scene, so it must be a positive finite number.
+   *
+   * @param params - Every parameter, defaults filled in.
+   */
+  length(params: ResolvedParams<P>): number;
+  /**
+   * Writes the sound on `s`, with time 0 at the sound's start.
+   *
+   * @param s - The synthesis calls.
+   * @param params - Every parameter, defaults filled in.
+   * @param moment - The scene time the sound starts at, its `length` as `duration`,
+   *   `progress` 0, and its random source.
+   */
+  synthesize(s: SoundContext, params: ResolvedParams<P>, moment: Moment): void;
 }
 
 /**
@@ -264,6 +308,60 @@ export interface DrawnInput<P extends ParamSpec> {
 }
 
 /**
+ * What {@link defineEffect} takes: what a prop or a backdrop takes, and the sounds the
+ * effect makes.
+ *
+ * @public
+ */
+export interface EffectInput<P extends ParamSpec> extends DrawnInput<P> {
+  /**
+   * Records the sounds the effect makes, once, when `row.effect` is recorded. An
+   * open-ended effect records only the sounds placed at a finite time.
+   *
+   * @param clip - Plays sounds on the effect's row, with time 0 at the effect's start.
+   * @param params - Every parameter, defaults filled in.
+   * @param moment - The scene time the effect starts at, its duration (`Infinity` when
+   *   it is open-ended), `progress` 0, and its random source.
+   */
+  sounds?(clip: SoundClip, params: ResolvedParams<P>, moment: Moment): void;
+}
+
+/**
+ * What {@link defineSound} takes.
+ *
+ * @public
+ */
+export interface SoundInput<P extends ParamSpec> {
+  /** The sound's name, unique among sounds. */
+  readonly name: string;
+  /** One or two sentences for the catalog: what it sounds like and where its onset is. */
+  readonly description: string;
+  /** The parameters, as plain data. Defaults to none. */
+  readonly params?: P;
+  /**
+   * How long the sound lasts, in seconds, worked out without synthesising it.
+   *
+   * @param params - Every parameter, defaults filled in.
+   */
+  length(params: ResolvedParams<P>): number;
+  /**
+   * Writes the sound on `s`, with time 0 at the sound's start.
+   *
+   * @param s - The synthesis calls.
+   * @param params - Every parameter, defaults filled in.
+   * @param moment - The scene time the sound starts at, its length, and its random
+   *   source.
+   */
+  synthesize(s: SoundContext, params: ResolvedParams<P>, moment: Moment): void;
+  /**
+   * Records the sound's sample.
+   *
+   * @param stage - The stage of the sample's scene.
+   */
+  sample?(stage: Stage): void;
+}
+
+/**
  * No parameters: the specification a definition without `params` has.
  *
  * @public
@@ -316,7 +414,9 @@ function checkParam(kind: ItemKind, key: string, raw: unknown): Param {
     new InvalidDefinitionError(kind, `${path}.${member}`);
   if (
     RESERVED_PARAMS.some((name) => name === key) ||
-    (kind === "effect" && key === EFFECT_RESERVED_PARAM)
+    (kind === "effect" && key === EFFECT_RESERVED_PARAM) ||
+    ((kind === "action" || kind === "effect" || kind === "sound") &&
+      key === VOLUME_RESERVED_PARAM)
   ) {
     throw new ReservedParameterError(kind, path);
   }
@@ -407,7 +507,7 @@ function checkParams(kind: ItemKind, raw: unknown): ParamSpec {
 function checkBase(
   kind: ItemKind,
   raw: unknown,
-  method: "build" | "draw",
+  method: "build" | "draw" | "synthesize",
 ): {
   readonly bag: Readonly<Record<string, unknown>>;
   readonly base: Readonly<Record<string, unknown>>;
@@ -595,19 +695,96 @@ export function defineBackdrop<const P extends ParamSpec = NoParams>(
  *
  * @remarks
  * An effect draws around its origin, which a scene puts on a point or on an actor
- * with `row.effect`'s `on` option; a parameter may not be named `on` for that reason.
+ * with `row.effect`'s `on` option, and may make sounds through `sounds`, which
+ * `row.effect`'s `volume` option scales; a parameter may not be named `on` or `volume`
+ * for that reason.
  *
- * @param definition - The effect's name, description, parameters and `draw`.
+ * @param definition - The effect's name, description, parameters, `draw` and optional
+ *   `sounds`.
  * @returns The definition, checked and frozen.
- * @throws `ReservedParameterError` when a parameter's name is taken, `on` included.
+ * @throws `ReservedParameterError` when a parameter's name is taken, `on` and `volume`
+ *   included.
  * @throws `InvalidDefaultError` when a default is not a value its parameter allows.
  * @throws `InvalidDefinitionError` when a member is missing or has the wrong shape.
+ *
+ * @example
+ * ```ts
+ * import type { NoParams, EffectDefinition } from "charade";
+ *
+ * const flashEffect: EffectDefinition<NoParams> = defineEffect({
+ *   name: "flash",
+ *   description: "A ring that flashes once around its origin, with a pop at its start.",
+ *   draw(ctx) {
+ *     ctx.beginPath();
+ *     ctx.arc(0, 0, 0.2, 0, Math.PI * 2);
+ *     ctx.stroke();
+ *   },
+ *   sounds(clip) {
+ *     clip.sound("pop", { at: 0 });
+ *   },
+ * });
+ * console.log(flashEffect.kind);
+ * // => "effect"
+ * ```
  *
  * @public
  */
 export function defineEffect<const P extends ParamSpec = NoParams>(
-  definition: DrawnInput<P>,
+  definition: EffectInput<P>,
 ): EffectDefinition<P> {
-  const { base } = checkBase("effect", definition, "draw");
-  return deepFreeze(base) as unknown as EffectDefinition<P>;
+  const { bag, base } = checkBase("effect", definition, "draw");
+  const { sounds } = bag;
+  if (sounds !== undefined && typeof sounds !== "function") {
+    throw new InvalidDefinitionError("effect", "sounds");
+  }
+  return deepFreeze({
+    ...base,
+    ...(sounds === undefined ? {} : { sounds }),
+  }) as unknown as EffectDefinition<P>;
+}
+
+/**
+ * Define a sound.
+ *
+ * @remarks
+ * A sound is synthesised in code with the calls of {@link SoundContext}; there is no
+ * audio file input. `row.sound`'s bag takes `at`, `duration` and `volume` beside the
+ * parameters, so a parameter may not be named `volume` either.
+ *
+ * @param definition - The sound's name, description, parameters, `length` and
+ *   `synthesize`.
+ * @returns The definition, checked and frozen.
+ * @throws `ReservedParameterError` when a parameter's name is taken, `volume` included.
+ * @throws `InvalidDefaultError` when a default is not a value its parameter allows.
+ * @throws `InvalidDefinitionError` when a member is missing or has the wrong shape.
+ *
+ * @example
+ * ```ts
+ * import type { NoParams, SoundDefinition } from "charade";
+ *
+ * const beepSound: SoundDefinition<NoParams> = defineSound({
+ *   name: "beep",
+ *   description: "A short sine beep at 880 Hz; its onset is at the start.",
+ *   length: () => 0.15,
+ *   synthesize(s) {
+ *     s.tone({ wave: "sine", from: 880, decay: 0.15 });
+ *   },
+ * });
+ * console.log(beepSound.kind);
+ * // => "sound"
+ * ```
+ *
+ * @public
+ */
+export function defineSound<const P extends ParamSpec = NoParams>(
+  definition: SoundInput<P>,
+): SoundDefinition<P> {
+  const { bag, base } = checkBase("sound", definition, "synthesize");
+  if (typeof bag["length"] !== "function") {
+    throw new InvalidDefinitionError("sound", "length");
+  }
+  return deepFreeze({
+    ...base,
+    length: bag["length"],
+  }) as unknown as SoundDefinition<P>;
 }

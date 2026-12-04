@@ -194,6 +194,20 @@ export interface ItemData {
 }
 
 /**
+ * A sound while it plays: its name, its definition when it was passed as one (`null`
+ * for a built-in named by a string), its resolved parameters and its linear gain. The
+ * segment's start is the sound's start, and its end where it stops: its length, or
+ * sooner when `duration` cut it.
+ */
+export interface SoundData {
+  readonly kind: "sound";
+  readonly name: string;
+  readonly definition: object | null;
+  readonly params: Readonly<Record<string, unknown>>;
+  readonly volume: number;
+}
+
+/**
  * Which part of a text block its `x` names: its left edge, its centre or its right
  * edge.
  *

@@ -155,16 +155,17 @@ recorded sample is how an unintended change in appearance fails a test.
   `ERR_SCENE_NO_CURSOR`, `ERR_SCENE_ROW_REQUIRED`, `ERR_SCENE_ROW_HAS_ACTOR`,
   `ERR_SCENE_NO_DURATION`, the vocabulary findings `ERR_SCENE_UNKNOWN_ACTION`,
   `ERR_SCENE_UNKNOWN_EXPRESSION`, `ERR_SCENE_UNKNOWN_PROP`,
-  `ERR_SCENE_UNKNOWN_BACKDROP`, `ERR_SCENE_UNKNOWN_EFFECT` and `ERR_SCENE_UNKNOWN_MARK`
-  (each with `nearest`), `ERR_SCENE_MISSING_PARAMETER`, `ERR_SCENE_MISSING_MARK` and
-  `ERR_SCENE_NO_ACTOR` (a prop held in a row that has no actor yet), and the warning
-  `ERR_SCENE_FULL_BODY_CUT`. `svgPath` throws `InvalidPathDataError`
-  (`ERR_SCENE_INVALID_PATH_DATA`, carrying the character `offset`) while a frame is
-  drawn. `define…` throws `ReservedParameterError`, `InvalidDefaultError` and
-  `InvalidDefinitionError` (`ERR_DEFINE_`, each carrying `kind` and `path`). An
-  authoring finding carries its `row` and the handle's id as `target`, and the channel
-  as `joint`; it has no `source` yet, since reading a call site from a stack trace is
-  not built.
+  `ERR_SCENE_UNKNOWN_BACKDROP`, `ERR_SCENE_UNKNOWN_EFFECT`, `ERR_SCENE_UNKNOWN_SOUND`
+  and `ERR_SCENE_UNKNOWN_MARK` (each with `nearest`), `ERR_SCENE_SOUND_FAILED` (a
+  sound's `length` threw while the scene was built), `ERR_SCENE_MISSING_PARAMETER`,
+  `ERR_SCENE_MISSING_MARK` and `ERR_SCENE_NO_ACTOR` (a prop held in a row that has no
+  actor yet), and the warning `ERR_SCENE_FULL_BODY_CUT`. `svgPath` throws
+  `InvalidPathDataError` (`ERR_SCENE_INVALID_PATH_DATA`, carrying the character
+  `offset`) while a frame is drawn. `define…` throws `ReservedParameterError`,
+  `InvalidDefaultError` and `InvalidDefinitionError` (`ERR_DEFINE_`, each carrying
+  `kind` and `path`). An authoring finding carries its `row` and the handle's id as
+  `target`, and the channel as `joint`; it has no `source` yet, since reading a call
+  site from a stack trace is not built.
 - Drawing a frame throws when one item throws: an actor whose `drive` function throws at
   a frame after `t = 0`, a free drawing's callback that throws, or a drawing call the
   context rejects, such as the recorder's `ERR_SCENE_NON_FINITE_DRAWING` for `NaN`. The
@@ -218,6 +219,18 @@ recorded sample is how an unintended change in appearance fails a test.
   `ERR_CHECK_UNSEEDED_RANDOM` (errors). A function that throws at a frame is the error
   `ERR_SCENE_DRAWING_FAILED`, keeping the code the frame drawer throws with. Each
   carries `row` and the item's id as `target`.
+- `checkScene` also synthesises every sound once, each in a read watch of its own
+  (`checkSounds` in `src/check/sounds.ts`), and mixes them as `render` does, so it needs
+  no ffmpeg. A `synthesize` that throws, a `NonFiniteSoundError` or
+  `SoundArgumentRangeError` among them, is the error `ERR_SCENE_SOUND_FAILED` and that
+  sound is left out of the mix and the cue list; a clock or random read is
+  `ERR_CHECK_CLOCK_READ` or `ERR_CHECK_UNSEEDED_RANDOM` naming the sound's id, once per
+  kind of read. A mixed peak above 1.0 is the warning `ERR_CHECK_SOUND_CLIPS`: a warning
+  because a clipped sound is a fault of quality that `render` should still write, as
+  leaving the frame is. Its `time` is the 10 ms window that holds the loudest sample,
+  counted from 0, its `frames` the frames that window covers, and `measured.peakDb` the
+  peak in dBFS rounded up to a tenth, so a peak just over 1.0 never reads as 0. Exactly
+  1.0 does not warn. Sound findings come after the computed ones.
 - Contiguous frames of one violation (same check, item and joint) are one finding, which
   describes its worst frame. `frames` is the first and last frame, both included; `time`
   runs from the first frame's time to where the last frame's ends, `(last + 1) / fps`,
@@ -288,8 +301,9 @@ recorded sample is how an unintended change in appearance fails a test.
 ## Output
 
 - The default output is compiler-style text, one finding per block with its fix line,
-  then a count. `--json` prints one document, `{ version, ok, findings, summary }`. Text
-  is the default because the fix line is what the author acts on.
+  then a count. `--json` prints one document, `{ version, ok, findings, summary }`, to
+  which `check` adds `sounds` (below). Text is the default because the fix line is what
+  the author acts on.
 - Exit code 0 is clean (warnings allowed), 1 is error findings, 2 is could not run
   (usage, loading, environment). `--strict` makes warnings fail.
 - These are data in `src/check/findings.ts`: `exitCodeFor(findings, { strict })` returns
@@ -307,14 +321,22 @@ recorded sample is how an unintended change in appearance fails a test.
   `<severity> <code>: <message>`, an `at:` line with the place (row, target, joint,
   seconds, frames) when there is one, and a `fix:` line; then `<n> errors, <m> warnings`
   and a line saying so when findings were dropped. It goes to stdout.
+- An agent cannot hear, so `check` prints the cue list: after the count (and after the
+  state under `--at`), `sounds:` and one line per sound in time order,
+  `  1.200 s  frame 36  ♪ whoosh  row0/sound/whoosh/0  0.300 s  peak -8.0 dBFS`, its
+  start, the frame on screen then, the name, the id, how long it plays and its peak at
+  its volume (`silent` at volume 0). `--json` gives the same as the last key, `sounds`,
+  each `{ id, name, start, end, startFrame, endFrame, peakDb }` with `peakDb` `null` for
+  silence, `endFrame` the last frame before it stops. A scene without sounds prints no
+  block and gives `sounds: []`. `formatSounds` in `src/check/sounds.ts` writes the text.
 - `check --at` prints the findings first and the description after them; under `--json`
-  the description is a fifth key, `state`. The description is `describeState` in
-  `src/check/describe.ts`: per row, each actor's facing, the positions of its pelvis,
-  head, hands and feet in row units, and the channels away from rest; each shown prop's
-  ground point; each shown free drawing's id; each shown label's and bubble's id and
-  text (`texts`), since a contact sheet cell is too small to read a caption from.
-  Numbers are rounded to three decimals. It composes poses, which calls `drive`
-  functions, and never calls a drawing callback.
+  the description is a key of its own, `state`, before `sounds`. The description is
+  `describeState` in `src/check/describe.ts`: per row, each actor's facing, the
+  positions of its pelvis, head, hands and feet in row units, and the channels away from
+  rest; each shown prop's ground point; each shown free drawing's id; each shown label's
+  and bubble's id and text (`texts`), since a contact sheet cell is too small to read a
+  caption from. Numbers are rounded to three decimals. It composes poses, which calls
+  `drive` functions, and never calls a drawing callback.
 - As text (`formatState`) a description is `state at <seconds> s (frame <n>)`, then per
   row `row <i>` and, indented, `actor <id>: facing <side>, pelvis (x, y), head (x, y)`
   with a `hands:`/`feet:` line and a `pose:` line of the channels away from rest (`rest`
@@ -325,3 +347,15 @@ recorded sample is how an unintended change in appearance fails a test.
   check images, so an agent matches a block to a cell by the frame number both carry.
   The sheet and ghost layout is `src/check/sheet.ts`, pure and recorded like any
   drawing; `frame` and `sheet` run `checkScene` only for its count.
+- An agent cannot hear, so a description also names the sounds sounding at its frame:
+  after a row's items, one line per sound of that row in track order,
+  `  sound row0/sound/whoosh/0 whoosh 0.900–1.200 s (started this frame)`, its id, name,
+  start and end to three decimals. A sound sounds at frame `n` when its `[start, end)`
+  overlaps `[n / fps, (n + 1) / fps)`, and `(started this frame)` is added when its
+  start falls in that interval; both are compared in integers (µs × fps against n ×
+  10⁶), as frames are, so a sound shorter than a frame still gets a line on the frame it
+  starts in, and one whose end falls on a frame's start is not in that frame. The lines
+  are read from the sound tracks' segments, so no definition runs. A row with only a
+  sound is not `empty`. Under `--json` the sounds are flat on the description,
+  `sounds: [{ id, name, start, end, startedThisFrame }]` in row order, beside `rows`;
+  with `--row` or `--ghost` they are that row's alone.

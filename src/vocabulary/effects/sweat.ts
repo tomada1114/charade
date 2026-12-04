@@ -38,8 +38,11 @@ const PERIOD = 0.6;
 export const sweatEffect: EffectDefinition<typeof sweatParams> = defineEffect({
   name: "sweat",
   description:
-    "Droplets flying off a head, for a figure that is nervous, flustered or worn out: each leaves the edge of the head upwards and outwards, falls a little and is gone, and the next follows for as long as the effect is shown. Its origin is the centre of the head, so put it on an actor (on: actor), where it follows the head through whatever the figure does, or give on a point 0.9 above the ground for a standing figure. The droplets are scattered from the scene's seed.",
+    "Droplets flying off a head, for a figure that is nervous, flustered or worn out: each leaves the edge of the head upwards and outwards, falls a little and is gone, and the next follows for as long as the effect is shown. Its origin is the centre of the head, so put it on an actor (on: actor), where it follows the head through whatever the figure does, or give on a point 0.9 above the ground for a standing figure. The droplets are scattered from the scene's seed. A drip plays once, at its start, however long it is shown (volume scales it, 0 mutes it).",
   params: sweatParams,
+  sounds(clip) {
+    clip.sound("drip", { at: 0 });
+  },
   draw(ctx, { drops, size, side, color }, { t, random }) {
     const count = Math.round(drops);
     ctx.fillStyle = color;

@@ -41,14 +41,25 @@ never repeats it. This rule holds only what is true inside this repository.
   to the general type. The export is named for the item and its kind, since a name such
   as `throw` is a reserved word.
 - Options and timing share one bag, so a parameter may not be named `at`, `duration`,
-  `mood`, `blend` or `mode`, and an effect's may not be named `on`, which only
-  `row.effect` takes: a prop keeps the name, since `on` is what a lamp's switch would be
-  called. The types do not catch that, nor a default outside the allowed values; the
-  `define…` function rejects both when it runs.
+  `mood`, `blend` or `mode`, an effect's may not be named `on`, which only `row.effect`
+  takes, and an action's, an effect's or a sound's may not be named `volume`, which
+  `a.do`, `row.effect` and `row.sound` take: a prop keeps the name `on`, since it is
+  what a lamp's switch would be called, and a prop, backdrop or expression keeps
+  `volume`, since nothing that places one takes it. The types do not catch that, nor a
+  default outside the allowed values; the `define…` function rejects both when it runs.
 - An action's `build` receives a clip with an actor's depth 2 and 3 calls, `cycle` among
-  them, time 0 at the action's start, and the resolved parameters. It records and
-  returns nothing. An action states its marks, and built-in actions stay free of
-  functions on the timeline so that a scene written at depth 1 serialises without loss.
+  them, and `sound`, time 0 at the action's start, and the resolved parameters. It
+  records and returns nothing. An action states its marks, and built-in actions stay
+  free of functions on the timeline so that a scene written at depth 1 serialises
+  without loss: a built-in action or effect names the sounds it plays by string, never
+  by definition.
+- An effect may make sounds through an optional `sounds(clip, params, moment)` beside
+  its `draw`. `clip` is a `SoundClip`, which has `sound` alone; `moment` has the
+  effect's start as `time`, its duration (`Infinity` when open-ended), `progress` 0 and
+  the effect's own random source, the one its `draw` gets. It runs once, when
+  `row.effect` is recorded, never per frame or per period, so a sound is data on the
+  timeline like any other. An open-ended effect records only what it places at a finite
+  time: a sound at `at: moment.duration` there is left out without a finding.
 - An expression returns face channels. A prop, backdrop or effect has a `draw` that
   receives the drawing interface, the resolved parameters and the same second argument a
   depth 4 callback gets, in row units with the origin at the item's ground point. That
@@ -73,14 +84,23 @@ never repeats it. This rule holds only what is true inside this repository.
 - `defineAction`, `defineExpression`, `defineProp`, `defineBackdrop` and `defineEffect`
   in `src/scene/define.ts` take `name`, `description`, an optional `params` and the
   `build` (action, expression) or `draw` (prop, backdrop, effect) method, plus an
-  optional `sample`; an action also takes optional `marks` and `moods`. Each checks the
-  shape when it runs and returns a frozen copy with its `kind` added. A missing or
-  malformed member throws `InvalidDefinitionError` (`ERR_DEFINE_INVALID_DEFINITION`), a
-  taken parameter name `ReservedParameterError` (`ERR_DEFINE_RESERVED_PARAMETER`), a
-  default the parameter does not allow `InvalidDefaultError`
-  (`ERR_DEFINE_INVALID_DEFAULT`); each carries the `kind` and the dotted `path`, such as
-  `params.speed.default`, never the value. A `prop` parameter outside an action is a
-  malformed `type`.
+  optional `sample`; an action also takes optional `marks` and `moods`, and an effect an
+  optional `sounds` (`EffectInput`), a function or `InvalidDefinitionError` at `sounds`.
+  Each checks the shape when it runs and returns a frozen copy with its `kind` added. A
+  missing or malformed member throws `InvalidDefinitionError`
+  (`ERR_DEFINE_INVALID_DEFINITION`), a taken parameter name `ReservedParameterError`
+  (`ERR_DEFINE_RESERVED_PARAMETER`), a default the parameter does not allow
+  `InvalidDefaultError` (`ERR_DEFINE_INVALID_DEFAULT`); each carries the `kind` and the
+  dotted `path`, such as `params.speed.default`, never the value. A `prop` parameter
+  outside an action is a malformed `type`.
+- `defineSound` takes the same members with `synthesize` in place of `build` or `draw`,
+  plus `length(params)`, the sound's length in seconds, worked out without synthesising
+  so the timeline knows the segment's end while the scene is built. `synthesize` gets a
+  `SoundContext` (`.claude/rules/audio.md`), the resolved parameters and a `Moment`. A
+  sound is a sixth kind, `sound`, in `ItemKind`, but its definition type is not in the
+  public `Definition` union of the five drawn kinds. The catalog and `--defs` list and
+  check sounds through the internal `ItemDefinition`, which adds it
+  (`.claude/rules/export.md` § Commands).
 - A parameter's spelling: `number` takes `min`, `max` (both inclusive, either optional)
   and `unit`; `enum` takes `values`, a non-empty list without repeats; `color` is any
   non-empty string; `point` is `{ x, y }` with finite numbers; `prop` has no default.
@@ -100,6 +120,29 @@ never repeats it. This rule holds only what is true inside this repository.
   `at`, `duration`, `blend` and `mode` and records a pose of the face channels `build`
   returns. A prop, backdrop or effect takes `at` (default 0) and `duration` (default
   open-ended).
+- `row.sound` takes a built-in name or a definition and one bag of parameters and its
+  three options (`SoundOptions`): `at` (default 0; a sound has no cursor, like a label),
+  `duration`, which cuts the sound short with a 10 ms fade and never lengthens it, and
+  `volume`, a linear gain from 0 to 2, default 1. It records one bounded segment from
+  `at` to `at + min(duration, length(params))` on a track of kind `sound` and returns
+  its span. A volume outside 0 to 2 is `ERR_SCENE_OUT_OF_RANGE` and clamped, one that is
+  not a finite number uses 1; a `duration` under one sample (1/48 000 s) is
+  `ERR_SCENE_OUT_OF_RANGE` and the whole sound plays; a `length` that is not a number of
+  seconds of at least one sample is `ERR_SCENE_OUT_OF_RANGE`, one that throws
+  `ERR_SCENE_SOUND_FAILED`, and either way the sound is not recorded. `volume: 0`
+  records a sound that adds silence.
+- `clip.sound`, in an action's `build` or an effect's `sounds`, takes what `row.sound`
+  takes, with `at` counted from the item's start (default 0, the item's start), and
+  records the same segment on the item's row: the actor's row for an action, the
+  effect's row for an effect, as `row<i>/sound/<name>/<occurrence>`. It moves no cursor
+  and returns the span in the item's time. `a.do` and `row.effect` take `volume`, 0 to
+  2, default 1, checked as `row.sound`'s is: it multiplies the volume of every sound the
+  item records, and the product is recorded as it is, never clamped again, so an item at
+  2 over a sound at 1.5 records 3 and `check`'s `ERR_CHECK_SOUND_CLIPS` says so if the
+  mix clips. `volume: 0` mutes an item: its sounds are recorded and the cue list shows
+  them `silent`. A sound is recorded when the call that makes it is: a `throw` cut by a
+  later action before its release still has its whoosh at the release, as its prop's
+  `move` is still there.
 - `row.effect` also takes `on`, where the effect's origin is (`EffectOptions`): a point
   of the row, an actor of the row, which is the centre of its head, or an `EffectAnchor`
   `{ actor, part, offset }` whose `part` (`AnchorPart`) is `head`, `pelvis`, `handL`,
@@ -157,7 +200,7 @@ never repeats it. This rule holds only what is true inside this repository.
   `params`, and its `definition` only when it was passed as one (`null` for a built-in
   named by a string), so a depth 1 scene of built-ins serialises without loss. An effect
   segment also records `on`: `null`, the point, or the actor's track key with the part
-  and the offset, all data.
+  and the offset, all data. A sound segment records the same three and its `volume`.
 
 ## Inside this repository
 
@@ -208,10 +251,13 @@ never repeats it. This rule holds only what is true inside this repository.
   the same resting face for every expression and pins nothing. A prop's is frame 0: a
   prop with a moving part (`lever`, `cart`) shows its start state there, and a sample
   that gives the prop a `duration` ending with the sample has no prop in its last frame,
-  so that image and record would be empty. The same file runs every action alone at the
-  ends of its parameters, under every mood and at a short and a long `duration`, and
-  fails on any finding but leaving the frame; a joint limit met by a built-in is a
-  defect of the built-in.
+  so that image and record would be empty. A sound's record is the RMS and zero
+  crossings per 10 ms window of its sample's mix (`.claude/rules/audio.md`), its image
+  that mix's waveform and spectrogram (`.claude/rules/export.md` § Commands), and the
+  file plays every sound at the ends of its parameters and fails on a peak above −6
+  dBFS. The same file runs every action alone at the ends of its parameters, under every
+  mood and at a short and a long `duration`, and fails on any finding but leaving the
+  frame; a joint limit met by a built-in is a defect of the built-in.
 
 ## The first three actions
 
@@ -393,3 +439,53 @@ These set the conventions the later items follow.
 - An effect that faces a way is written facing right, as an action is: `speedLines`
   trails to the left. On a left-facing actor the engine mirrors it with the figure;
   `moving` is for a subject that moves the other way than it faces, or a point.
+
+## The fourteen sounds
+
+- `pop`, `whoosh`, `thud`, `ding`, `sparkle`, `step`, `boing`, `slideUp`, `slideDown`,
+  `buzzer`, `tada`, `click`, `drip` and `gaan` are `src/vocabulary/sounds/<name>.ts`,
+  each built from `tone`, `noise` and `partials` alone. `step` is a soft footfall, a low
+  thump under a muffled knock 0.06 s long with no parameter, its peak well under −6 dBFS
+  so a walk's footsteps stay beneath every other sound.
+- The eight of #114: `boing` (a spring, 0.5 s), `slideUp` and `slideDown` (a slide
+  whistle two octaves up or down, 0.6 s), `buzzer` (two detuned low squares, 0.5 s),
+  `tada` (two bell-like notes, the second a fifth up 0.12 s in, 0.9 s), `click` (a dry
+  tick, 0.015 s, no parameter), `drip` (a sine blip springing up, 0.1 s) and `gaan` (a
+  sour low chord struck once, ringing down over 1.5 s); each but `click` takes `pitch`.
+- `slideUp` and `slideDown` take `length`, 0.2 to 2 s, default 0.6: their own parameter,
+  which `length(params)` returns, so `duration` still only cuts them short.
+- A tone's vibrato has one depth, so `boing`'s wobble that dies away is five pieces of
+  one falling glide, each about one 10 Hz vibrato cycle with a shallower depth than the
+  last. A tone starts at phase 0, so each piece ends where the one before it has come
+  round to a whole cycle (worked out in `synthesize`, two Newton steps on the summed
+  phase) and the wave runs on through the join without a click.
+- `partials` strikes only at the sound's start, so `tada`'s first note is `partials` and
+  its second, later note is sine tones at the same overtone ratios.
+- A description says what the sound is like, as what a listener would name it (a bubble,
+  air rushing past, something heavy landing), and where its onset is, since a sound is
+  timed to a frame: `whoosh` has no sharp onset and is loudest about 40% in, so it
+  starts a little before the fastest frame; `tada`'s second note lands 0.12 s in, so it
+  starts just before the reveal; the others start on the frame they mark.
+- Each is normalised so its peak at any parameter value is at most −6 dBFS (0.501), so
+  two built-ins at volume 1 played together do not clip. A parameter scales one quality:
+  `pitch` (`pop`, `ding` and the eight of #114 but `click`), `speed` (`whoosh`, shorter
+  when faster), `weight` (`thud`, lower and longer when heavier), `count` (`sparkle`'s
+  ticks) and `length` (`slideUp`'s and `slideDown`'s glide).
+- What varies between plays comes from the keyed source, so `sparkle`'s pitches differ
+  per occurrence and per seed, and are the same at every render.
+
+## The built-ins that make sound
+
+- `throw` plays `whoosh` from its mark `release`; the effects `impact`, `speedLines`,
+  `sparkle` and `sweat` play `thud`, `whoosh`, `sparkle` and `drip` once, at their start
+  (0 in their time), however long they are shown; `walk` and `run` play `step` at each
+  foot's landing, the near foot's first, only when their boolean `footsteps` is `true`.
+  It defaults to `false`, since footsteps on every walk would bury every other sound;
+  `stride` returns the landing times and `footsteps` in `actions/walk.ts` plays them, so
+  `push` and `carry`, which walk with `stride` too, stay silent. The other actions make
+  no sound.
+- Each item's description names the sound it makes and when, and that `volume` scales it
+  and 0 mutes it. A sample record of an action or effect adds its cue list and its mix's
+  RMS and zero crossings per 10 ms window, as a sound's record is, or an empty cue list
+  for a silent one; `walk`'s and `run`'s samples turn `footsteps` on so their records
+  hold the steps.

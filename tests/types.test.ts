@@ -29,14 +29,26 @@ import {
   type BuiltinName,
   type BuiltinProps,
   builtinProps,
+  type BuiltinSounds,
+  builtinSounds,
   type Clip,
+  defineSound,
+  type NoiseColor,
+  type NoiseOptions,
+  type PartialsOptions,
+  type ToneCurve,
+  type ToneOptions,
+  type Vibrato,
+  type Waveform,
   defineAction,
   defineBackdrop,
   defineEffect,
   defineExpression,
   defineProp,
   type Definition,
+  type DrawnInput,
   type EffectDefinition,
+  type EffectInput,
   type ExpressionDefinition,
   type ExpressOptions,
   type FaceChannels,
@@ -93,6 +105,11 @@ import {
   type SceneOptions,
   type Severity,
   type ShapeContext,
+  type SoundClip,
+  type SoundContext,
+  type SoundDefinition,
+  type SoundInput,
+  type SoundOptions,
   type SourceLocation,
   type Span,
   svgPath,
@@ -499,7 +516,15 @@ describe("handle types", () => {
 
   it("gives a row an id, an index, an actor, free drawing and its items", () => {
     expectTypeOf<keyof Row>().toEqualTypeOf<
-      "id" | "index" | "actor" | "draw" | "label" | "prop" | "backdrop" | "effect"
+      | "id"
+      | "index"
+      | "actor"
+      | "draw"
+      | "label"
+      | "prop"
+      | "backdrop"
+      | "effect"
+      | "sound"
     >();
     expectTypeOf<Row["actor"]>().toEqualTypeOf<(options?: ActorOptions) => Actor>();
     expectTypeOf<Row["draw"]>().toEqualTypeOf<
@@ -846,10 +871,12 @@ describe("definition types", () => {
     >();
   });
 
-  it("names the five kinds", () => {
-    expectTypeOf<Definition["kind"]>().toEqualTypeOf<ItemKind>();
+  it("names the six kinds, a sound's outside Definition until the catalog lists it", () => {
+    expectTypeOf<
+      Definition["kind"] | SoundDefinition["kind"]
+    >().toEqualTypeOf<ItemKind>();
     expectTypeOf<ItemKind>().toEqualTypeOf<
-      "action" | "expression" | "prop" | "backdrop" | "effect"
+      "action" | "expression" | "prop" | "backdrop" | "effect" | "sound"
     >();
   });
 
@@ -1223,7 +1250,10 @@ describe("using definitions", () => {
       "at" | "duration" | "blend" | "mode"
     >();
     expectTypeOf<keyof ItemOptions>().toEqualTypeOf<"at" | "duration">();
-    expectTypeOf<keyof EffectOptions>().toEqualTypeOf<"at" | "duration" | "on">();
+    expectTypeOf<keyof EffectOptions>().toEqualTypeOf<
+      "at" | "duration" | "on" | "volume"
+    >();
+    expectTypeOf<EffectOptions["volume"]>().toEqualTypeOf<number | undefined>();
     expectTypeOf<EffectOptions>().toExtend<ItemOptions>();
     expectTypeOf<EffectOptions["on"]>().toEqualTypeOf<
       Point | Actor | EffectAnchor | undefined
@@ -1249,11 +1279,12 @@ describe("using definitions", () => {
     };
     expect(moved).toBeTypeOf("function");
     expectTypeOf<keyof ActionOptions>().toEqualTypeOf<
-      "at" | "duration" | "mood" | "blend" | "mode"
+      "at" | "duration" | "mood" | "blend" | "mode" | "volume"
     >();
+    expectTypeOf<ActionOptions["volume"]>().toEqualTypeOf<number | undefined>();
   });
 
-  it("gives a clip the actor's depth 2 and 3 calls and mark", () => {
+  it("gives a clip the actor's depth 2 and 3 calls, mark and sound", () => {
     expectTypeOf<keyof Clip>().toEqualTypeOf<
       | "id"
       | "duration"
@@ -1264,7 +1295,10 @@ describe("using definitions", () => {
       | "cycle"
       | "wait"
       | "mark"
+      | "sound"
     >();
+    expectTypeOf<Clip>().toExtend<SoundClip>();
+    expectTypeOf<keyof SoundClip>().toEqualTypeOf<"sound">();
     expectTypeOf<Clip["duration"]>().toEqualTypeOf<number | null>();
     expectTypeOf<Clip<"release">["mark"]>().parameters.toEqualTypeOf<
       [name: "release", at: number]
@@ -1402,5 +1436,186 @@ describe("path data types", () => {
       "code" | "offset"
     >();
     expectTypeOf(InvalidPathDataError).toBeConstructibleWith(8);
+  });
+});
+
+describe("sound types", () => {
+  const params = {
+    pitch: { type: "number", default: 1, min: 0.5, max: 2, doc: "Pitch." },
+  } as const;
+
+  it("types defineSound's result by its parameters", () => {
+    const input: SoundInput<typeof params> = {
+      name: "beep",
+      description: "",
+      params,
+      length: ({ pitch }) => 0.1 / pitch,
+      synthesize(s, { pitch }, moment) {
+        expectTypeOf(s).toEqualTypeOf<SoundContext>();
+        expectTypeOf(pitch).toEqualTypeOf<number>();
+        expectTypeOf(moment).toEqualTypeOf<Moment>();
+      },
+    };
+    expectTypeOf(defineSound(input)).toEqualTypeOf<SoundDefinition<typeof params>>();
+    expectTypeOf<SoundDefinition<typeof params>>().toExtend<SoundDefinition>();
+    expectTypeOf<SoundDefinition["kind"]>().toEqualTypeOf<"sound">();
+    expectTypeOf<SoundDefinition["length"]>().returns.toEqualTypeOf<number>();
+  });
+
+  it("gives row.sound a span, its options in the parameters' bag", () => {
+    const beep = defineSound({
+      name: "beep",
+      description: "",
+      params,
+      length: () => 0.1,
+      synthesize: () => undefined,
+    });
+    const record = (row: Row): void => {
+      expectTypeOf(row.sound(beep)).toEqualTypeOf<Span>();
+      expectTypeOf(
+        row.sound(beep, { pitch: 2, at: 1, duration: 0.05, volume: 0.5 }),
+      ).toEqualTypeOf<Span>();
+      expectTypeOf(row.sound("whoosh", { speed: 2, at: 1.2 })).toEqualTypeOf<Span>();
+      expectTypeOf(row.sound("ding", { pitch: 0.5 })).toEqualTypeOf<Span>();
+      expectTypeOf(row.sound("pop")).toEqualTypeOf<Span>();
+      // @ts-expect-error wosh is not a built-in sound
+      row.sound("wosh");
+      // @ts-expect-error whoosh has no parameter named pitch
+      row.sound("whoosh", { pitch: 2 });
+      // @ts-expect-error volume is a number
+      row.sound(beep, { volume: "loud" });
+      // @ts-expect-error on is an option of an effect, not of a sound
+      row.sound(beep, { on: { x: 0, y: 0 } });
+    };
+    expect(record).toBeTypeOf("function");
+    expectTypeOf<keyof SoundOptions>().toEqualTypeOf<"at" | "duration" | "volume">();
+  });
+
+  it("gives clip.sound and an effect's sounds row.sound's arguments and a span", () => {
+    const beep = defineSound({
+      name: "beep",
+      description: "",
+      params,
+      length: () => 0.1,
+      synthesize: () => undefined,
+    });
+    const play = (clip: SoundClip): void => {
+      expectTypeOf(
+        clip.sound("whoosh", { at: 0.9, volume: 0.5 }),
+      ).toEqualTypeOf<Span>();
+      expectTypeOf(
+        clip.sound(beep, { pitch: 2, duration: 0.05 }),
+      ).toEqualTypeOf<Span>();
+      expectTypeOf(clip.sound("step")).toEqualTypeOf<Span>();
+      // @ts-expect-error wosh is not a built-in sound
+      clip.sound("wosh");
+      // @ts-expect-error whoosh has no parameter named pitch
+      clip.sound("whoosh", { pitch: 2 });
+      // @ts-expect-error volume is a number
+      clip.sound(beep, { volume: "loud" });
+    };
+    expect(play).toBeTypeOf("function");
+    const input: EffectInput<typeof params> = {
+      name: "flash",
+      description: "",
+      params,
+      draw: () => undefined,
+      sounds(clip, resolved, moment) {
+        expectTypeOf(clip).toEqualTypeOf<SoundClip>();
+        expectTypeOf(resolved).toEqualTypeOf<ResolvedParams<typeof params>>();
+        expectTypeOf(resolved.pitch).toEqualTypeOf<number>();
+        expectTypeOf(moment).toEqualTypeOf<Moment>();
+      },
+    };
+    expectTypeOf(defineEffect(input)).toEqualTypeOf<EffectDefinition<typeof params>>();
+    expectTypeOf<EffectInput<NoParams>>().toExtend<DrawnInput<NoParams>>();
+    expectTypeOf<EffectDefinition["sounds"]>().toEqualTypeOf<
+      | ((clip: SoundClip, params: ResolvedParams<ParamSpec>, moment: Moment) => void)
+      | undefined
+    >();
+    const silent = defineEffect({
+      name: "dot",
+      description: "",
+      draw: () => undefined,
+    });
+    expectTypeOf(silent).toEqualTypeOf<EffectDefinition<NoParams>>();
+  });
+
+  it("takes volume on a.do and row.effect, and footsteps on walk and run", () => {
+    const record = (actor: Actor, row: Row): void => {
+      expectTypeOf(
+        actor.do("walk", { footsteps: true, volume: 0.5 }),
+      ).toEqualTypeOf<Span>();
+      expectTypeOf(actor.do("run", { footsteps: false })).toEqualTypeOf<Span>();
+      expectTypeOf(row.effect("impact", { at: 2, volume: 0 })).toEqualTypeOf<Span>();
+      // @ts-expect-error volume is a number
+      actor.do("walk", { volume: "loud" });
+      // @ts-expect-error footsteps is a boolean
+      actor.do("walk", { footsteps: "yes" });
+      // @ts-expect-error sitDown has no parameter named footsteps
+      actor.do("sitDown", { footsteps: true });
+      // @ts-expect-error volume is a number
+      row.effect("sparkle", { volume: "loud" });
+    };
+    expect(record).toBeTypeOf("function");
+  });
+
+  it("names the built-in sounds", () => {
+    expectTypeOf<keyof BuiltinSounds>().toEqualTypeOf<
+      | "boing"
+      | "buzzer"
+      | "click"
+      | "ding"
+      | "drip"
+      | "gaan"
+      | "pop"
+      | "slideDown"
+      | "slideUp"
+      | "sparkle"
+      | "step"
+      | "tada"
+      | "thud"
+      | "whoosh"
+    >();
+    expectTypeOf(builtinSounds).toEqualTypeOf<BuiltinSounds>();
+    expectTypeOf<BuiltinSounds["pop"]>().toExtend<SoundDefinition>();
+  });
+
+  it("types the synthesis calls' options", () => {
+    expectTypeOf<keyof SoundContext>().toEqualTypeOf<"tone" | "noise" | "partials">();
+    expectTypeOf<Waveform>().toEqualTypeOf<"sine" | "triangle" | "square" | "saw">();
+    expectTypeOf<ToneCurve>().toEqualTypeOf<"linear" | "exponential">();
+    expectTypeOf<NoiseColor>().toEqualTypeOf<"white" | "pink">();
+    expectTypeOf<keyof Vibrato>().toEqualTypeOf<"rate" | "depth">();
+    expectTypeOf<keyof ToneOptions>().toEqualTypeOf<
+      | "wave"
+      | "from"
+      | "to"
+      | "curve"
+      | "at"
+      | "duration"
+      | "attack"
+      | "decay"
+      | "sustain"
+      | "release"
+      | "gain"
+      | "vibrato"
+    >();
+    expectTypeOf<keyof NoiseOptions>().toEqualTypeOf<
+      "color" | "at" | "duration" | "attack" | "decay" | "gain" | "lowpass" | "highpass"
+    >();
+    expectTypeOf<keyof PartialsOptions>().toEqualTypeOf<
+      "base" | "ratios" | "decays" | "gain"
+    >();
+    const synth = (s: SoundContext): void => {
+      s.tone({ wave: "sine", from: 440 });
+      s.noise({});
+      s.partials({ base: 440, ratios: [1, 2], decays: [1, 0.5] });
+      // @ts-expect-error a tone needs a wave
+      s.tone({ from: 440 });
+      // @ts-expect-error noise is white or pink
+      s.noise({ color: "brown" });
+    };
+    expect(synth).toBeTypeOf("function");
   });
 });

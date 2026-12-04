@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { peakOf, windowsOf } from "../src/audio/measure.js";
+import { mixScene, soundCues, synthesizeCue } from "../src/audio/mix.js";
 import { sampleFrames } from "../src/check/catalog.js";
 import { checkScene, lastFrameOf } from "../src/check/check.js";
 import { type LogEntry, RecordingContext } from "../src/check/recorder.js";
@@ -15,6 +17,7 @@ import {
   builtinEffects,
   builtinExpressions,
   builtinProps,
+  builtinSounds,
   type Definition,
   type EffectDefinition,
   type ExpressionDefinition,
@@ -22,6 +25,7 @@ import {
   type Row,
   type Scene,
   scene,
+  type SoundDefinition,
   type Span,
   type Stage,
 } from "../src/index.js";
@@ -113,6 +117,12 @@ function sampleOf(definition: Definition): Scene {
   return scene((stage) => {
     definition.sample?.(stage);
   });
+}
+
+function isSoundData(data: unknown): boolean {
+  return (
+    typeof data === "object" && data !== null && "kind" in data && data.kind === "sound"
+  );
 }
 
 function segmentsOf(built: Scene, kind: string, row = 0): readonly unknown[] {
@@ -216,6 +226,29 @@ describe("the samples", () => {
     }
   });
 
+  // #113: the sounds an action or effect makes, as the cue list and the mix's windows.
+  it.each(ITEMS.filter(([kind]) => kind === "action" || kind === "effect"))(
+    "plays the sounds of the %s %s's sample as recorded",
+    (_kind, _name, definition) => {
+      const built = sampleOf(definition);
+      const cues = soundCues(built.timeline).map(
+        ({ id, start, end, volume }) =>
+          `${id} ${String(start)}–${String(end)} µs volume ${String(volume)}`,
+      );
+      if (cues.length === 0) {
+        expect(cues).toMatchSnapshot("cues");
+        return;
+      }
+      const frames = (lastFrameOf(built.timeline) ?? 0) + 1;
+      const { rms, crossings } = windowsOf(mixScene(built.timeline, frames));
+      expect({
+        cues,
+        rms: rms.map((value) => Math.round(value * 1e4)),
+        crossings,
+      }).toMatchSnapshot("sounds");
+    },
+  );
+
   it("records each expression where its face has arrived, not the resting face", () => {
     const faces = EXPRESSIONS.map(([, definition]) => {
       const built = sampleOf(definition);
@@ -244,6 +277,12 @@ describe("the samples", () => {
         row.tracks.flatMap((track) => track.segments.map((segment) => segment.data)),
       );
       for (const data of items) {
+        if (isSoundData(data)) {
+          // A sound an action or effect makes itself is named, so the timeline keeps
+          // no function; the sample's own calls are what this test is about.
+          expect(data).toMatchObject({ definition: null });
+          continue;
+        }
         // A prop passed as its definition keeps it; one named by a string keeps `null`.
         expect(data).not.toMatchObject({ definition: null });
       }
@@ -2243,4 +2282,174 @@ describe("the three actions that move a prop", () => {
       "ERR_SCENE_INVALID_VALUE",
     ]);
   });
+});
+
+describe("the sounds built-ins make (#113)", () => {
+  /** The starts of `built`'s sounds of `name`, in microseconds. */
+  function startsOf(built: Scene, name: string): number[] {
+    return soundCues(built.timeline)
+      .filter((cue) => cue.name === name)
+      .map((cue) => cue.start);
+  }
+
+  // REQ-004. A walk of 0.9 is four footfalls; the first lands 0.08 s in plus a swing
+  // of 2 × 0.46 − 1.12 × 0.46 = 0.4048 s, each next one beat (0.46 s) later.
+  it("plays one step at each landing of a walk with footsteps", () => {
+    const built = scene((stage) => {
+      stage.actor().do("walk", { footsteps: true, distance: 0.9 });
+    });
+    expect(built.findings).toEqual([]);
+    expect(startsOf(built, "step")).toEqual([484_800, 944_800, 1_404_800, 1_864_800]);
+  });
+
+  it("puts each step on the frame its foot comes to rest on the ground", () => {
+    const built = scene((stage) => {
+      stage.actor().do("walk", { footsteps: true, distance: 0.9 });
+    });
+    const { fps } = built.timeline;
+    const track = built.timeline.rows[0]?.tracks.find((t) => t.kind === "actor");
+    if (track === undefined) throw new Error("no actor");
+    const at = (frame: number): Skeleton =>
+      forwardKinematics(poseAtFrame(built.timeline, 0, track, frame));
+    // The near foot lands first, then the far, in turn.
+    startsOf(built, "step").forEach((start, i) => {
+      const frame = Math.ceil((start * fps) / 1e6);
+      const ankle = i % 2 === 0 ? "ankleR" : "ankleL";
+      expect(at(frame)[ankle].y).toBeLessThan(0.01);
+      expect(at(frame - 4)[ankle].y).toBeGreaterThan(at(frame)[ankle].y);
+    });
+  });
+
+  // A run of 0.9 is three footfalls: 0.08 + 2 × 0.27 − 0.62 × 0.27, then 0.27 s apart.
+  it("plays one step at each landing of a run with footsteps", () => {
+    const built = scene((stage) => {
+      stage.actor().do("run", { footsteps: true });
+    });
+    expect(built.findings).toEqual([]);
+    expect(startsOf(built, "step")).toEqual([452_600, 722_600, 992_600]);
+  });
+
+  it.each(["walk", "run"] as const)(
+    "records no sound when %s's footsteps is left out or false",
+    (name) => {
+      for (const options of [{}, { footsteps: false }]) {
+        const built = scene((stage) => {
+          stage.actor().do(name, options);
+        });
+        expect(soundCues(built.timeline)).toEqual([]);
+      }
+    },
+  );
+
+  it("keeps the steps of a walk with footsteps under -6 dBFS", () => {
+    const built = scene((stage) => {
+      stage.actor().do("walk", { footsteps: true, distance: 2 });
+    });
+    for (const seed of [0, 1, 7, 12_345]) {
+      for (const cue of soundCues(built.timeline)) {
+        expect(peakOf(synthesizeCue(cue, seed)).value).toBeLessThanOrEqual(0.501);
+      }
+    }
+  });
+
+  it.each([
+    ["throw", "whoosh at its release"],
+    ["walk", "step at each foot's landing"],
+    ["run", "step at each foot's landing"],
+  ] as const)("says in the description of %s that it plays a %s", (name, phrase) => {
+    const [sound] = phrase.split(" ");
+    expect(builtinActions[name].description).toContain(sound);
+  });
+
+  it.each([
+    ["impact", "thud"],
+    ["speedLines", "whoosh"],
+    ["sparkle", "sparkle sound"],
+    ["sweat", "drip"],
+  ] as const)("says in the description of %s that it plays a %s", (name, sound) => {
+    expect(builtinEffects[name].description).toContain(`${sound} plays`);
+  });
+});
+
+describe("a built-in sound", () => {
+  const SOUNDS: readonly (readonly [string, SoundDefinition])[] =
+    Object.entries(builtinSounds);
+
+  /** A parameter's numeric range, as a definition declares it. */
+  interface Range {
+    readonly min?: number;
+    readonly max?: number;
+  }
+
+  it("is the fourteen sounds", () => {
+    expect(SOUNDS.map(([name]) => name)).toEqual([
+      "boing",
+      "buzzer",
+      "click",
+      "ding",
+      "drip",
+      "gaan",
+      "pop",
+      "slideDown",
+      "slideUp",
+      "sparkle",
+      "step",
+      "tada",
+      "thud",
+      "whoosh",
+    ]);
+  });
+
+  it.each(SOUNDS)(
+    "lists %s under its own name, kind and a description",
+    (name, sound) => {
+      expect(sound.name).toBe(name);
+      expect(sound.kind).toBe("sound");
+      expect(sound.description.length).toBeGreaterThan(20);
+      expect(Object.isFrozen(sound)).toBe(true);
+    },
+  );
+
+  // The record: RMS and zero crossings per 10 ms window, a ten-thousandth each.
+  it.each(SOUNDS)("plays the sample of %s as recorded", (_name, sound) => {
+    const built = scene((stage) => {
+      sound.sample?.(stage);
+    });
+    expect(built.findings).toEqual([]);
+    expect(checkScene(built).findings).toEqual([]);
+    const segments = built.timeline.rows.flatMap((row) =>
+      row.tracks.flatMap((track) => track.segments.map((segment) => segment.data)),
+    );
+    expect(segments).toEqual([expect.objectContaining({ definition: sound })]);
+    const frames = (lastFrameOf(built.timeline) ?? 0) + 1;
+    const { rms, crossings } = windowsOf(mixScene(built.timeline, frames));
+    expect({
+      rms: rms.map((value) => Math.round(value * 1e4)),
+      crossings,
+    }).toMatchSnapshot();
+  });
+
+  // #111 and #114 REQ-002, and the parameter ends of #114's Boundaries.
+  it.each(SOUNDS)(
+    "keeps %s under -6 dBFS at the ends of its parameters",
+    (_name, sound) => {
+      const ranges = Object.entries(sound.params as Readonly<Record<string, Range>>);
+      const ends = ranges.flatMap(([key, { min, max }]) =>
+        [min, max].flatMap((value) => (value === undefined ? [] : [{ [key]: value }])),
+      );
+      for (const params of [{}, ...ends]) {
+        const built = scene({ duration: 4 }, (stage) => {
+          stage.sound(sound as never, params);
+        });
+        expect(built.findings).toEqual([]);
+        for (const cue of soundCues(built.timeline)) {
+          const samples = synthesizeCue(cue, 3);
+          expect(peakOf(samples).value).toBeLessThanOrEqual(0.501);
+          // A NaN sample is no peak, so the windows are what show one.
+          const { rms } = windowsOf(samples);
+          expect(rms.every((value) => Number.isFinite(value))).toBe(true);
+        }
+      }
+    },
+  );
 });

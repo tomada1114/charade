@@ -39,8 +39,11 @@ const PERIOD = 0.8;
 export const sparkleEffect: EffectDefinition<typeof sparkleParams> = defineEffect({
   name: "sparkle",
   description:
-    "Four-pointed stars twinkling in a ring around its origin, for delight, pride or something that shines: each star swells and fades in place, and the next appears somewhere else on the ring, for as long as the effect is shown. The ring leaves its middle clear, so on an actor (on: actor) the stars surround the head without covering the face; on a point, such as a prop's place, they surround that. The stars are scattered from the scene's seed.",
+    "Four-pointed stars twinkling in a ring around its origin, for delight, pride or something that shines: each star swells and fades in place, and the next appears somewhere else on the ring, for as long as the effect is shown. The ring leaves its middle clear, so on an actor (on: actor) the stars surround the head without covering the face; on a point, such as a prop's place, they surround that. The stars are scattered from the scene's seed. A sparkle sound plays once, at its start, however long it is shown (volume scales it, 0 mutes it).",
   params: sparkleParams,
+  sounds(clip) {
+    clip.sound("sparkle", { at: 0 });
+  },
   draw(ctx, { stars, radius, size, color }, { t, random }) {
     const count = Math.round(stars);
     ctx.fillStyle = color;

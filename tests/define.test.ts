@@ -71,6 +71,7 @@ const vocabulary: Vocabulary = {
   prop: { ball: ballProp },
   backdrop: {},
   effect: {},
+  sound: {},
 };
 
 /** Runs `build` against the test vocabulary, which has names the built-ins lack yet. */
@@ -351,6 +352,70 @@ describe("defineAction", () => {
     expect(
       defineProp({ name: "lamp", description: "", params, draw: noop }).params,
     ).toEqual(params);
+  });
+
+  // #113 REQ-005
+  it("rejects a parameter named volume on an action, with path params.volume", () => {
+    const define = (): unknown =>
+      defineAction({
+        name: "shout",
+        description: "",
+        params: { volume: { type: "number", default: 1, doc: "How loud." } },
+        build: noop,
+      });
+    expect(define).toThrow(ReservedParameterError);
+    expect(define).toThrow(
+      expect.objectContaining({
+        code: "ERR_DEFINE_RESERVED_PARAMETER",
+        kind: "action",
+        path: "params.volume",
+      }),
+    );
+  });
+
+  it("keeps volume from an effect's parameters, and leaves it to a prop, backdrop and expression", () => {
+    const params = { volume: { type: "number", default: 1, doc: "d" } } as const;
+    expect(() =>
+      defineEffect({ name: "x", description: "", params, draw: noop }),
+    ).toThrow(
+      expect.objectContaining({
+        code: "ERR_DEFINE_RESERVED_PARAMETER",
+        kind: "effect",
+        path: "params.volume",
+      }),
+    );
+    expect(
+      defineProp({ name: "radio", description: "", params, draw: noop }).params,
+    ).toEqual(params);
+    expect(
+      defineBackdrop({ name: "hall", description: "", params, draw: noop }).params,
+    ).toEqual(params);
+    expect(
+      defineExpression({ name: "calm", description: "", params, build: () => ({}) })
+        .params,
+    ).toEqual(params);
+  });
+
+  it("keeps an effect's sounds on its frozen definition, and leaves it out without one", () => {
+    const sounds = (): void => undefined;
+    const loud = defineEffect({ name: "bang", description: "", draw: noop, sounds });
+    expect(Object.getOwnPropertyDescriptor(loud, "sounds")?.value).toBe(sounds);
+    expect(Object.isFrozen(loud)).toBe(true);
+    const quiet = defineEffect({ name: "dot", description: "", draw: noop });
+    expect(Object.hasOwn(quiet, "sounds")).toBe(false);
+  });
+
+  it("rejects an effect whose sounds is not a function", () => {
+    const define = (): unknown =>
+      defineEffect({ name: "bang", description: "", draw: noop, sounds: 1 } as never);
+    expect(define).toThrow(InvalidDefinitionError);
+    expect(define).toThrow(
+      expect.objectContaining({
+        code: "ERR_DEFINE_INVALID_DEFINITION",
+        kind: "effect",
+        path: "sounds",
+      }),
+    );
   });
 
   it("rejects a drawn item without draw", () => {

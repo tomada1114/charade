@@ -71,6 +71,13 @@ const KINDS = [
     map: "builtinEffects",
     accepts: '`row.effect("name")` accepts',
   },
+  {
+    kind: "sound",
+    directory: "sounds",
+    suffix: "Sound",
+    map: "builtinSounds",
+    accepts: '`row.sound("name")` accepts',
+  },
 ];
 
 /**

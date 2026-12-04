@@ -1,6 +1,6 @@
 import { type ActionDefinition, defineAction } from "../../scene/define.js";
 import type { Stage } from "../../scene/handles.js";
-import { type Gait, stride } from "./walk.js";
+import { footsteps, type Gait, stride } from "./walk.js";
 
 const runParams = {
   distance: {
@@ -18,6 +18,11 @@ const runParams = {
     max: 20,
     unit: "units",
     doc: "The x the actor stands at when the run starts: 0 until a walk or run has moved it, then where that one ended (its from + distance). A value off the frame's edge runs the actor in.",
+  },
+  footsteps: {
+    type: "boolean",
+    default: false,
+    doc: "Whether a step sound plays at each foot's landing. Off by default: footsteps on every run would bury every other sound.",
   },
 } as const;
 
@@ -73,17 +78,20 @@ const PLOD: Gait = {
 export const runAction: ActionDefinition<typeof runParams, never> = defineAction({
   name: "run",
   description:
-    "Runs along the ground the way the actor faces and pulls up, standing: leaning in, both feet off the ground between strides, the heels kicking up behind and the bent arms pumping. It moves the actor distance on from from and leaves it there, as walk does, at well over twice a walk's speed; speedLines on its pelvis go with it. A duration changes the pace, not the number of strides. The mood surprised flees bolt upright with both arms thrown up; the mood dejected plods, bent over and spent, barely leaving the ground.",
+    "Runs along the ground the way the actor faces and pulls up, standing: leaning in, both feet off the ground between strides, the heels kicking up behind and the bent arms pumping. It moves the actor distance on from from and leaves it there, as walk does, at well over twice a walk's speed; speedLines on its pelvis go with it. A duration changes the pace, not the number of strides. The mood surprised flees bolt upright with both arms thrown up; the mood dejected plods, bent over and spent, barely leaving the ground. It is silent unless footsteps is on; then a step sound plays at each foot's landing (volume scales them, 0 mutes them).",
   params: runParams,
   moods: ["surprised", "dejected"],
-  build(clip, { distance, from }) {
+  build(clip, { distance, from, footsteps: audible }) {
     const gait =
       clip.mood === "surprised" ? PANIC : clip.mood === "dejected" ? PLOD : SPRINT;
-    stride(clip, gait, from, distance);
+    const travel = stride(clip, gait, from, distance);
+    if (audible) {
+      footsteps(clip, travel);
+    }
   },
   sample(stage: Stage): void {
     const actor = stage.actor();
-    actor.do(runAction, { from: -0.9, distance: 1.8 });
+    actor.do(runAction, { from: -0.9, distance: 1.8, footsteps: true });
     actor.wait(0.1);
   },
 });

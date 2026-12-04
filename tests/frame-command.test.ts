@@ -200,6 +200,41 @@ describe("frame", () => {
     });
   });
 
+  // REQ-004
+  it("describes a whoosh starting at 0.9 s as started at frame --at 0.9", async () => {
+    const whooshing = scene({ duration: 2, width: 320, height: 180 }, (stage) => {
+      stage.actor().wait(2);
+      stage.sound("whoosh", { at: 0.9 });
+    });
+    const text = await runCli(["frame", sceneFile, "--at", "0.9"], loading(whooshing));
+    expect(text.stdout).toContain(
+      "state at 0.9 s (frame 27)\nrow 0\n  actor row0/actor/actor/0:",
+    );
+    expect(text.stdout).toContain(
+      "\n  sound row0/sound/whoosh/0 whoosh 0.900–1.200 s (started this frame)\n",
+    );
+    const json = await runCli(
+      ["frame", sceneFile, "--at", "0.9", "--json"],
+      loading(whooshing),
+    );
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      states: [
+        {
+          frame: 27,
+          sounds: [
+            {
+              id: "row0/sound/whoosh/0",
+              name: "whoosh",
+              start: 0.9,
+              end: 1.2,
+              startedThisFrame: true,
+            },
+          ],
+        },
+      ],
+    });
+  });
+
   // R6
   it("writes frame 45 byte-identical to frame 45 of a loop over frames 0 to 45", async () => {
     const out = path.join(folder, "one.png");
@@ -409,6 +444,27 @@ describe("sheet", () => {
     expect(sizeOf(readFileSync(path.join(folder, "sit.sheet.png")))).toEqual([
       1568,
       8 + 3 * (191 + 24 + 8),
+    ]);
+  });
+
+  it("describes only the drawn row's sounds with --row", async () => {
+    const sounding = scene(
+      { duration: 2, width: 400, height: 400, rows: 2 },
+      (stage) => {
+        stage.row(0).actor().wait(2);
+        stage.row(0).sound("ding", { at: 0 });
+        stage.row(1).sound("thud", { at: 0 });
+      },
+    );
+    const result = await runCli(
+      ["sheet", sceneFile, "--row", "1", "--times", "0", "--json"],
+      loading(sounding),
+    );
+    const { states } = JSON.parse(result.stdout) as {
+      states: { sounds: { id: string }[] }[];
+    };
+    expect(states.map(({ sounds }) => sounds.map(({ id }) => id))).toEqual([
+      ["row1/sound/thud/0"],
     ]);
   });
 

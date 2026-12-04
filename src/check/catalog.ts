@@ -13,7 +13,7 @@ import {
   SEGMENT_LENGTHS,
 } from "../rig/rig.js";
 import { BUILTIN_VOCABULARY } from "../scene/builtins.js";
-import type { Definition } from "../scene/define.js";
+import type { Definition, SoundDefinition } from "../scene/define.js";
 import type { Param, ParamSpec } from "../scene/params.js";
 import { type Scene, scene } from "../scene/scene.js";
 import { lastFrameOf } from "./check.js";
@@ -27,7 +27,14 @@ export const ITEM_KINDS: readonly ItemKind[] = [
   "prop",
   "backdrop",
   "effect",
+  "sound",
 ];
+
+/**
+ * An item the catalog lists: any definition, a sound included. A sound is not in the
+ * public `Definition`, so widening that union stays a decision of its own.
+ */
+export type ItemDefinition = Definition | SoundDefinition;
 
 /** One item as the catalog lists it: plain data, read from the definition. */
 export interface CatalogItem {
@@ -42,6 +49,11 @@ export interface CatalogItem {
   readonly moods: readonly string[];
   /** Whether the item has a sample to draw. */
   readonly sample: boolean;
+  /**
+   * A sound's length at its default parameters, in seconds; `null` when `length`
+   * throws or gives no positive finite number there. Only a sound has it.
+   */
+  readonly length?: number | null;
 }
 
 /** An angle of the rig. `min` and `max` are `null` for `pelvis`, which has no limit. */
@@ -78,14 +90,32 @@ export interface CatalogRig {
 }
 
 /** Every built-in definition, by kind in {@link ITEM_KINDS} order, then as its map lists it. */
-export function builtinDefinitions(): Definition[] {
+export function builtinDefinitions(): ItemDefinition[] {
   return ITEM_KINDS.flatMap(
-    (kind) => Object.values(BUILTIN_VOCABULARY[kind]) as Definition[],
+    (kind) => Object.values(BUILTIN_VOCABULARY[kind]) as ItemDefinition[],
   );
 }
 
+/** A sound's length at its default parameters, or `null` when there is none to give. */
+function defaultLength(sound: SoundDefinition): number | null {
+  const defaults = Object.fromEntries(
+    Object.entries(sound.params).flatMap(([name, spec]) =>
+      "default" in spec ? [[name, spec.default]] : [],
+    ),
+  );
+  try {
+    const length: unknown = sound.length(defaults);
+    // To the microsecond, the timeline's resolution: 0.46, not 0.45999999999999996.
+    return typeof length === "number" && Number.isFinite(length) && length > 0
+      ? Math.round(length * 1e6) / 1e6
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /** A definition as the catalog lists it. */
-export function catalogItem(definition: Definition): CatalogItem {
+export function catalogItem(definition: ItemDefinition): CatalogItem {
   const action = definition.kind === "action" ? definition : undefined;
   return {
     kind: definition.kind,
@@ -95,6 +125,7 @@ export function catalogItem(definition: Definition): CatalogItem {
     marks: action?.marks ?? [],
     moods: action?.moods ?? [],
     sample: definition.sample !== undefined,
+    ...(definition.kind === "sound" ? { length: defaultLength(definition) } : {}),
   };
 }
 
@@ -178,7 +209,7 @@ function qualified(selector: string): [ItemKind, string] | undefined {
 
 /** What a name given to `catalog` selects: the items, or the nearest selectors when none. */
 export type Selection =
-  | { readonly kind: "found"; readonly definitions: readonly Definition[] }
+  | { readonly kind: "found"; readonly definitions: readonly ItemDefinition[] }
   | { readonly kind: "none"; readonly nearest: readonly string[] };
 
 /**
@@ -187,7 +218,7 @@ export type Selection =
  * whose own name has a dot is still reachable.
  */
 export function selectItems(
-  definitions: readonly Definition[],
+  definitions: readonly ItemDefinition[],
   selector: string,
 ): Selection {
   const named = definitions.filter((definition) => definition.name === selector);
@@ -248,6 +279,9 @@ function itemBlock(item: CatalogItem): string {
       .join("") +
     (item.kind === "action"
       ? `  marks: ${list(item.marks)}\n  moods that change the body: ${list(item.moods)}\n`
+      : "") +
+    (item.kind === "sound"
+      ? `  length: ${item.length == null ? "unknown at the defaults" : `${item.length.toFixed(3)} s`}\n`
       : "")
   );
 }
@@ -255,12 +289,14 @@ function itemBlock(item: CatalogItem): string {
 /** How a scene uses each kind; the options after `…` share one bag with the parameters. */
 const USE: Readonly<Record<ItemKind, string>> = {
   action:
-    'actor.do("name", { …, at, duration, mood, blend, mode }) — mood takes any expression name; the returned span carries the marks as times',
+    'actor.do("name", { …, at, duration, mood, blend, mode, volume }) — mood takes any expression name; volume (0..2) scales the sounds the action makes, 0 mutes them; the returned span carries the marks as times',
   expression: 'actor.express("name", { …, at, duration, blend, mode })',
   prop: 'stage.prop("name", { …, at, duration }) — returns a handle with place, hold and move',
   backdrop: 'stage.backdrop("name", { …, at, duration })',
   effect:
-    'stage.effect("name", { …, at, duration, on }) — on is where its origin is: a point { x, y }, an actor (the centre of its head, followed every frame), or { actor, part, offset } with part one of head, pelvis, handL, handR, footL, footR; without it, the row\'s origin',
+    'stage.effect("name", { …, at, duration, on, volume }) — on is where its origin is: a point { x, y }, an actor (the centre of its head, followed every frame), or { actor, part, offset } with part one of head, pelvis, handL, handR, footL, footR; without it, the row\'s origin; volume (0..2) scales the sounds the effect makes, 0 mutes them',
+  sound:
+    'stage.sound("name", { …, at, duration, volume }) — at is when it starts (0 without it), duration only cuts it short, volume is a linear gain 0..2',
 };
 
 const range = (min: number | null, max: number | null): string =>
@@ -344,7 +380,7 @@ export class SampleFailedError extends CharadeError {
  *
  * @throws SampleFailedError when the sample throws.
  */
-export function sampleScene(definition: Definition): Scene | undefined {
+export function sampleScene(definition: ItemDefinition): Scene | undefined {
   if (definition.sample === undefined) {
     return undefined;
   }

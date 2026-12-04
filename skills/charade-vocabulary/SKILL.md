@@ -1,14 +1,13 @@
 ---
 name: charade-vocabulary
 description: >
-  Adds an item to charade's vocabulary: an action, expression, prop, backdrop or effect
-  written with defineAction, defineExpression, defineProp, defineBackdrop or
-  defineEffect, in your own project or as a built-in in the charade repository. Use when
-  `charade catalog` has no item for what a scene needs and the thing will be used more
-  than once, when writing or fixing a definition's params, build, draw or sample, when
-  running `charade check --defs` or `charade catalog --defs`, or on
-  ERR_DEFINE_INVALID_DEFINITION, ERR_DEFINE_RESERVED_PARAMETER, ERR_DEFINE_NO_SAMPLE or
-  ERR_LOAD_NO_DEFINITIONS.
+  Adds an item to charade's vocabulary: an action, expression, prop, backdrop, effect or
+  sound written with its define… function (defineAction … defineSound), in your own
+  project or as a built-in in the charade repository. Use when `charade catalog` has no
+  item for what a scene needs and the thing will be used more than once, when writing or
+  fixing a definition's params, build, draw, synthesize or sample, when running `charade
+  check --defs` or `charade catalog --defs`, or on ERR_DEFINE_INVALID_DEFINITION,
+  ERR_DEFINE_RESERVED_PARAMETER, ERR_DEFINE_NO_SAMPLE or ERR_LOAD_NO_DEFINITIONS.
 ---
 
 # Adding charade vocabulary
@@ -86,13 +85,14 @@ export const waveAction: ActionDefinition<typeof waveParams, "up"> = defineActio
 });
 ```
 
-| Kind       | Function           | Its method                                                       | Used as                                |
-| ---------- | ------------------ | ---------------------------------------------------------------- | -------------------------------------- |
-| action     | `defineAction`     | `build(clip, params)` records, returns nothing; `marks`, `moods` | `actor.do(item, { … })`                |
-| expression | `defineExpression` | `build(params)` returns face channels                            | `actor.express(item)`, or `mood: item` |
-| prop       | `defineProp`       | `draw(ctx, params, moment)`                                      | `row.prop(item, { … })`                |
-| backdrop   | `defineBackdrop`   | `draw(ctx, params, moment)`                                      | `row.backdrop(item, { … })`            |
-| effect     | `defineEffect`     | `draw(ctx, params, moment)`                                      | `row.effect(item, { … })`              |
+| Kind       | Function           | Its method                                                           | Used as                                |
+| ---------- | ------------------ | -------------------------------------------------------------------- | -------------------------------------- |
+| action     | `defineAction`     | `build(clip, params)` records, returns nothing; `marks`, `moods`     | `actor.do(item, { … })`                |
+| expression | `defineExpression` | `build(params)` returns face channels                                | `actor.express(item)`, or `mood: item` |
+| prop       | `defineProp`       | `draw(ctx, params, moment)`                                          | `row.prop(item, { … })`                |
+| backdrop   | `defineBackdrop`   | `draw(ctx, params, moment)`                                          | `row.backdrop(item, { … })`            |
+| effect     | `defineEffect`     | `draw(ctx, params, moment)`; optional `sounds(clip, params, moment)` | `row.effect(item, { … })`              |
+| sound      | `defineSound`      | `length(params)` in seconds; `synthesize(s, params, moment)`         | `row.sound(item, { … })`               |
 
 - `name` is what the catalog and findings print, unique within its kind across the files
   loaded together. `description` is all the next agent has to decide whether and how to
@@ -122,13 +122,22 @@ A key without `default` is required. Every key has a `doc` line.
 | `prop`    | no `default`; actions only       | the handle `row.prop` returned |
 
 A parameter may not be named `at`, `duration`, `mood`, `blend` or `mode`, nor an
-effect's `on`: a scene passes those in the same bag. A default must be a value the
-parameter allows. `define…` checks both when it runs; the types do not.
+effect's `on`, nor an action's, an effect's or a sound's `volume`: a scene passes those
+in the same bag. A default must be a value the parameter allows. `define…` checks both
+when it runs; the types do not.
 
 ### An action's build
 
 - `clip` has the actor's `pose`, `reach`, `drive`, `cycle` and `wait`, with time 0 at
   the action's start, and `clip.mark(name, t)` for each mark listed in `marks`.
+- A sound the action makes is `clip.sound(item, { …params, at, duration, volume })`,
+  taking what `row.sound` takes with `at` in the action's time (its start without one).
+  It moves no cursor and lands on the actor's row. Time it to a mark, as `throw` plays
+  `whoosh` at `release`, and say in the description which sound plays and when. The
+  scene's `volume` on `a.do` multiplies every sound the action makes, and `0` mutes
+  them. A built-in names its sounds by string, never by definition, so the timeline
+  keeps no function and a scene of built-ins serialises without loss; an item of your
+  own may pass its own `defineSound` definition.
 - Motion that repeats for as long as the action lasts, such as breathing, is
   `clip.cycle(keys, { period })`: keyed values, eased from one key to the next and round
   again. Without a `duration` it runs to the end of the scene, as the action then does.
@@ -188,6 +197,34 @@ it.
   face rather than on it. What repeats runs on `moment.t`, so it starts with the effect
   with or without a duration; what is scattered takes `moment.random.float(i)`, one `i`
   for each thing and each repeat, so no frame depends on another.
+- An effect that makes a sound adds `sounds(clip, params, moment)` beside `draw`. It
+  runs once, when the scene records the effect, never per frame: `clip` has only
+  `sound`, with `at` counted from the effect's start, and `moment.duration` is the
+  effect's duration, `Infinity` when it is open-ended, where a sound at an infinite time
+  is left out. Play it once, as `impact` plays `thud` at 0, not once per repeat. The
+  scene's `volume` on `row.effect` multiplies it, and `0` mutes it.
+
+### A sound's synthesize
+
+Adding a sound is the same loop as any item; only the method and what you look at
+differ. You cannot hear it, so its image is how you know what it is.
+
+- `length(params)` is how long the sound lasts, in seconds, worked out without
+  synthesising; `synthesize(s, params, moment)` writes it with `s.tone(…)`, `s.noise(…)`
+  and `s.partials(…)`, times in seconds from the sound's start. Nothing is read from a
+  file.
+- Keep the peak at or below −6 dBFS at the default parameters (a call's `gain` 0.5 is −6
+  dBFS), so two sounds played together do not clip.
+- The description says what a listener would call it and where its onset is: a scene
+  times the sound by it.
+- Look at `sound.<name>.png` from `catalog --images`. The top half is the waveform, with
+  guides at 0 and ±6 dBFS; the bottom half is its spectrogram, low frequencies at the
+  bottom on a log axis from 50 Hz to 16 kHz, louder darker; under both, seconds and a
+  tick at every frame. A falling tone is a dark line sloping down, a burst of noise a
+  dark band spread over many frequencies, a bell decaying partials: level lines that
+  fade one after another. If the picture is not the sound the description names, fix the
+  synthesis. Read an onset's time from the waveform: a spectrogram window is 21 ms wide,
+  so its columns darken about 10 ms early.
 
 ### The sample
 
@@ -197,10 +234,11 @@ a short `wait`, the action with whatever prop it needs, and a `wait`.
 
 - A prop or a backdrop: put it in without a `duration`, a prop twice if two settings
   look different, and add `stage.actor().wait(1)` for scale and for the sample's length.
-  The image is the sample's last frame, which an item whose `duration` has ended is not
-  in.
+  The image is the sample's first frame: a prop with a moving part shows its start state
+  there, and an item whose `duration` has ended is not in the last one.
 - An expression: `actor.express(item, { duration: 1 })`. An effect: a `duration` and the
   `on` it is meant for, on an actor doing something it goes with for as long.
+- A sound: `stage.sound(item, { at: 0.1 })`, a little silence first so the onset shows.
 
 ## The loop
 
@@ -213,7 +251,8 @@ In your own project, with the items in `wave.ts`:
    them. Rewrite a description or a `doc` that would not let you use the item unseen.
 3. `npx charade catalog --defs wave.ts --images` writes
    `charade-catalog/<kind>.<name>.png` for each: a contact sheet of twelve frames for an
-   action or an effect, one frame for the others. Open every one.
+   action or an effect, a waveform over a spectrogram for a sound, one frame for the
+   others. Open every one.
 4. Look: is the figure whole, balanced and inside the frame? Are the feet on the ground?
    Would you name the motion without being told? Is the prop the right size beside a
    figure? Is the figure still the clearest thing in front of a backdrop, in a scene of

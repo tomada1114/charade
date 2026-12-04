@@ -19,12 +19,17 @@ import {
   catalogItem,
   describeRig,
   formatCatalog,
+  type ItemDefinition,
   sampleFrames,
+  SampleFailedError,
   sampleImageName,
   sampleScene,
   selectItems,
 } from "./check/catalog.js";
+import { soundCues } from "./audio/mix.js";
 import { describeState, formatState, type StateDescription } from "./check/describe.js";
+import { formatSounds } from "./check/sounds.js";
+import { sampleTrack } from "./check/sound-image.js";
 import {
   type CheckReport,
   checkReport,
@@ -58,6 +63,7 @@ import {
   writeGhostImage,
   writeOutput,
   writeSheetImage,
+  writeSoundImage,
 } from "./export/images.js";
 import {
   loadDefinitions,
@@ -78,7 +84,6 @@ import {
   writeVideo,
 } from "./export/video.js";
 import { watchGlobals } from "./export/watch.js";
-import type { Definition } from "./scene/define.js";
 import type { Scene } from "./scene/scene.js";
 
 const NAME = "charade";
@@ -965,23 +970,25 @@ function runCheck(
   text: TextSetup,
 ): CommandOutcome {
   const { strict, at } = invocation;
-  const { findings, truncated } = checkScene(scene, text.check);
+  const { findings, truncated, sounds } = checkScene(scene, text.check);
   const report = checkReport(findings, { strict, truncated });
   const exitCode = exitCodeFor(findings, { strict });
+  // The cue list comes last: it is how an agent that cannot hear sees the sound.
+  const cues = sounds.length === 0 ? "" : `\n${formatSounds(sounds)}`;
   if (at === undefined) {
     return {
       kind: "done",
       exitCode,
-      document: { ...report },
-      text: formatReport(report),
+      document: { ...report, sounds },
+      text: `${formatReport(report)}${cues}`,
     };
   }
   const state = describeState(scene, frameIn(scene, at, "check.at"));
   return {
     kind: "done",
     exitCode,
-    document: { ...report, state },
-    text: `${formatReport(report)}\n${formatState(state)}`,
+    document: { ...report, state, sounds },
+    text: `${formatReport(report)}\n${formatState(state)}${cues}`,
   };
 }
 
@@ -1084,7 +1091,13 @@ async function runSheet(
     const state = describeState(scene, frame);
     return row === undefined
       ? state
-      : { ...state, rows: state.rows.filter((shown) => shown.row === row) };
+      : {
+          ...state,
+          rows: state.rows.filter((shown) => shown.row === row),
+          sounds: state.sounds.filter((sound) =>
+            sound.id.startsWith(`row${String(row)}/`),
+          ),
+        };
   });
   return imagesOutcome(scene, [out], states, text);
 }
@@ -1116,7 +1129,11 @@ async function runRender(
   }
   // A scene without a length carries an error finding, so it never gets here.
   const lastFrame = lastFrameOf(scene.timeline) ?? 0;
-  await findEncoder(environment.spawn, environment.platform);
+  await findEncoder(
+    environment.spawn,
+    environment.platform,
+    soundCues(scene.timeline).length > 0,
+  );
   const out = invocation.out ?? videoBeside(invocation.scene);
   await writeVideo(scene, text.font ?? "sans-serif", out, lastFrame + 1, environment);
   return {
@@ -1184,7 +1201,7 @@ export async function runSceneCommand(
 export type DefinitionsLoader = (
   file: string,
   notice: (line: string) => void,
-) => Promise<readonly Definition[]>;
+) => Promise<readonly ItemDefinition[]>;
 
 /** What `catalog` and `check --defs` need from this machine. */
 export interface VocabularyEnvironment extends ImageEnvironment {
@@ -1194,6 +1211,20 @@ export interface VocabularyEnvironment extends ImageEnvironment {
   readonly mkdir: FolderMaker;
   /** Receives each notice line, without its newline. */
   readonly notice: (line: string) => void;
+}
+
+/**
+ * The mix of a sound's sample scene. `catalog` does not check a sample, so a sound
+ * that throws while it is synthesised fails the command as a sample that throws does.
+ *
+ * @throws SampleFailedError when synthesising throws.
+ */
+function soundSample(definition: ItemDefinition, built: Scene): Float32Array {
+  try {
+    return sampleTrack(built);
+  } catch (error) {
+    throw new SampleFailedError(definition.kind, definition.name, error);
+  }
 }
 
 /**
@@ -1229,6 +1260,16 @@ async function runCatalog(
         continue;
       }
       const out = path.join(folder, sampleImageName(definition));
+      if (definition.kind === "sound") {
+        await writeSoundImage(
+          soundSample(definition, built),
+          built.timeline.fps,
+          out,
+          environment,
+        );
+        written.push({ kind: definition.kind, name: definition.name, path: out });
+        continue;
+      }
       const target = output(
         environment,
         await textSetup(built, defs ?? folder, environment, true),
@@ -1283,6 +1324,7 @@ async function runCheckSamples(
           },
         ],
         truncated: false,
+        sounds: [],
       };
     } else {
       const text = await textSetup(built, defs, environment, false);

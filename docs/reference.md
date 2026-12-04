@@ -205,8 +205,9 @@ export const signProp = defineProp({
   built-in by name (`builtinActions` and its siblings list them). A parameter without a
   `default` is required, and its type is derived from the specification. A malformed
   definition throws `InvalidDefinitionError`, `ReservedParameterError` (a parameter
-  named `at`, `duration`, `mood`, `blend` or `mode`, or an effect's named `on`) or
-  `InvalidDefaultError`; a bad value in a scene is a finding.
+  named `at`, `duration`, `mood`, `blend` or `mode`, an effect's named `on`, or an
+  action's or effect's named `volume`) or `InvalidDefaultError`; a bad value in a scene
+  is a finding.
 
 ```ts
 import { type ActionDefinition, defineAction, scene } from "charade";
@@ -326,6 +327,59 @@ export default scene({ rows: 2 }, (stage) => {
   const thrower = bottom.actor();
   const thrown = thrower.do("throw", { ball, to: { x: 2, y: 0 }, mood: "focused" });
   thrower.express("neutral", { at: thrown.marks.release });
+});
+```
+
+- `row.sound(name, options)` plays a sound effect and returns its span. The built-in
+  sounds are `pop`, `whoosh`, `thud`, `ding`, `sparkle`, `step`, `boing`, `slideUp`,
+  `slideDown`, `buzzer`, `tada`, `click`, `drip` and `gaan`, each at or under −6 dBFS.
+  `slideUp` and `slideDown` take a `length` in seconds, their own parameter: `duration`
+  still cuts them short. The options are `at` (no cursor: without it the sound starts at
+  0), `duration`, which cuts the sound short with a 10 ms fade and never lengthens it,
+  `volume` from 0 to 2, and the sound's own parameters. A sound lengthens the scene like
+  any other item. `defineSound` makes your own from a `length(params)` in seconds and a
+  `synthesize(s, params, moment)` that calls the `SoundContext`'s `tone`, `noise` and
+  `partials`, with times in seconds from the sound's start; `volume` is a reserved
+  parameter name. Every sound is synthesised in code at 48 kHz mono: there is no audio
+  file input. `check` lists the sounds as cues with their peaks and warns when the mix
+  clips (`ERR_CHECK_SOUND_CLIPS`); `render` adds an AAC track, using ffmpeg's own `aac`
+  encoder (`ERR_ENV_NO_AAC` without it). `frame`, `sheet` and `check --at` list the
+  sounds sounding at each frame described, and `catalog` lists every sound with its
+  `length:`; `catalog --images` draws `sound.<name>.png`, its waveform over its
+  spectrogram, and `check --defs` and `catalog --defs` take a `defineSound` export as
+  they take any other item.
+- Some built-ins make their own sound, and their descriptions say which and when:
+  `throw` plays `whoosh` at its mark `release`, the effects `impact`, `speedLines`,
+  `sparkle` and `sweat` play `thud`, `whoosh`, `sparkle` and `drip` once at their start,
+  and `walk` and `run` play `step` at each foot's landing when given `footsteps: true`
+  (default `false`). `a.do` and `row.effect` take `volume`, 0 to 2, default 1, which
+  multiplies the volume of every sound the item records and is never clamped after;
+  `volume: 0` records them silent. An action of your own plays a sound with
+  `clip.sound(item, options)` in its `build`, taking what `row.sound` takes with `at`
+  counted from the action's start; it moves no cursor. An effect of your own adds a
+  `sounds(clip, params, moment)` method beside `draw`, which runs once when the effect
+  is recorded: `clip` has only `sound`, with `at` counted from the effect's start, and
+  `moment.duration` is `Infinity` for an open-ended effect, which records only sounds at
+  a finite time.
+
+```ts
+import { defineSound, scene } from "charade";
+
+const tickSound = defineSound({
+  name: "tick",
+  description: "A short dry click, as of a clock. Its onset is at its start.",
+  length: () => 0.05,
+  synthesize(s) {
+    s.tone({ wave: "square", from: 2000, attack: 0.001, decay: 0.03, gain: 0.2 });
+  },
+});
+
+export default scene((stage) => {
+  const hero = stage.actor();
+  const thrown = hero.do("throw", { ball: stage.prop("ball") });
+  stage.sound("whoosh", { at: thrown.marks.release });
+  stage.sound("thud", { at: thrown.end, volume: 0.8, weight: 1.5 });
+  stage.sound(tickSound, { at: 0.2 });
 });
 ```
 
