@@ -363,6 +363,20 @@ export default scene({ rows: 2 }, (stage) => {
   a finite time.
 
 ```ts
+import { scene } from "charade";
+
+export default scene((stage) => {
+  const hero = stage.actor({ name: "hero" });
+  const ball = stage.prop("ball");
+  hero.do("walk", { from: -0.9, distance: 0.9, footsteps: true });
+  const toss = hero.do("throw", { ball, volume: 0.5 });
+  const landed = toss.marks.release + 0.45;
+  stage.sound("ding", { at: landed, volume: 0.8 });
+  stage.effect("impact", { on: { x: 1, y: 0 }, at: landed, duration: 0.4, volume: 0 });
+});
+```
+
+```ts
 import { defineSound, scene } from "charade";
 
 const tickSound = defineSound({
