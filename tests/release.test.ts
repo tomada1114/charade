@@ -12,7 +12,7 @@ import {
   checkStatus,
   insertChangelog,
   main,
-  parseLevel,
+  parseArgs,
   release,
   runCommand,
   setManifestVersion,
@@ -37,21 +37,33 @@ function code(action: () => unknown): string | undefined {
   return undefined;
 }
 
-describe("parseLevel", () => {
-  it("defaults to patch", () => {
-    expect(parseLevel([])).toBe("patch");
+describe("parseArgs", () => {
+  it("defaults to patch without force", () => {
+    expect(parseArgs([])).toEqual({ level: "patch", force: false });
   });
 
   it.each(["patch", "minor", "major"])("takes %s", (level) => {
-    expect(parseLevel([level])).toBe(level);
+    expect(parseArgs([level])).toEqual({ level, force: false });
   });
 
-  it.each([[["prerelease"]], [["1.2.3"]], [["minor", "major"]], [["Major"]]])(
-    "rejects %j",
-    (argv) => {
-      expect(code(() => parseLevel(argv))).toBe("ERR_RELEASE_ARGUMENT");
-    },
-  );
+  it.each([
+    [["--force"], "patch"],
+    [["minor", "--force"], "minor"],
+    [["--force", "major"], "major"],
+  ])("takes --force in %j", (argv, level) => {
+    expect(parseArgs(argv)).toEqual({ level, force: true });
+  });
+
+  it.each([
+    [["prerelease"]],
+    [["1.2.3"]],
+    [["minor", "major"]],
+    [["Major"]],
+    [["--force", "--force"]],
+    [["-f"]],
+  ])("rejects %j", (argv) => {
+    expect(code(() => parseArgs(argv))).toBe("ERR_RELEASE_ARGUMENT");
+  });
 });
 
 describe("bumpVersion", () => {
@@ -425,6 +437,45 @@ describe("release", () => {
 
     expect(await failure(release("patch", io(run, root)))).toBe("ERR_RELEASE_TIMEOUT");
     expect(calls).not.toContain(`gh pr merge ${PR} --squash --delete-branch`);
+  });
+
+  it("releases metadata alone when forced, saying so in the changelog and the body", async () => {
+    const root = makeRoot();
+    let body = "";
+    const { run, calls } = fakeRun(
+      happyRules(
+        [
+          ["git log", { stdout: "chore: npm keywords (#9)\ndocs: tidy\n" }],
+          [
+            "gh pr create",
+            (args) => {
+              body = readFileSync(args[args.indexOf("--body-file") + 1] ?? "", "utf8");
+              return { stdout: PR };
+            },
+          ],
+        ],
+        root,
+      ),
+    );
+
+    await expect(release("patch", io(run, root), true)).resolves.toBe("0.1.1");
+
+    expect(calls).toContain("git push origin v0.1.1");
+    expect(readFileSync(path.join(root, "CHANGELOG.md"), "utf8")).toContain(
+      "## [0.1.1] - 2026-12-04\n\n### Changed\n\n- Package metadata only; no change to the code or its API.\n",
+    );
+    expect(body).toContain("cut by `pnpm release patch --force`.");
+  });
+
+  it("lists commits as usual when forced and there are some", async () => {
+    const root = makeRoot();
+    const { run } = fakeRun(happyRules([], root));
+
+    await release("patch", io(run, root), true);
+
+    expect(readFileSync(path.join(root, "CHANGELOG.md"), "utf8")).toContain(
+      "### Fixed\n\n- a bug (#5)\n",
+    );
   });
 });
 
