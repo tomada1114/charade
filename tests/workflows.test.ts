@@ -1068,20 +1068,35 @@ describe("the release workflow preserves the reviewed artifact", () => {
   it("checks the tag before publishing", () => {
     expect(source.indexOf("Verify tag matches package version")).toBeGreaterThan(-1);
     expect(source.indexOf("Verify tag matches package version")).toBeLessThan(
-      source.indexOf("npm publish dist/package.tgz"),
+      source.indexOf('npm publish "${GITHUB_WORKSPACE}/dist/package.tgz"'),
     );
   });
 
   it("builds and packs once, then reuses the fixed tarball path", () => {
     expect(source.match(/\bpnpm pack\b/g)).toHaveLength(1);
     expect(source).toContain("pnpm run package:verify -- --tarball dist/package.tgz");
-    expect(source).toContain("npm publish dist/package.tgz");
+    expect(source).toContain('npm publish "${GITHUB_WORKSPACE}/dist/package.tgz"');
     expect(source).toContain(
-      'npm pack "${PACKAGE}@${VERSION}" --pack-destination dist',
+      'npm pack "${PACKAGE}@${VERSION}" --pack-destination "${GITHUB_WORKSPACE}/dist"',
     );
     expect(source).toContain("path: dist/package.tgz");
     expect(source).not.toContain("pnpm check");
     expect(source).toContain("pnpm run check:source");
+  });
+
+  it("runs every non-global npm command outside the checkout", () => {
+    // npm exits with EBADDEVENGINES inside this repository, because
+    // package.json's devEngines names pnpm; v0.1.0's first release run failed
+    // there. Only `npm install --global` is exempt.
+    const npmCommands = runCommands(source).filter(({ command }) =>
+      /\bnpm (?:pack|publish|view|ci|run|exec|install(?! --global\b))\b/.test(command),
+    );
+
+    expect(npmCommands).toHaveLength(2);
+    for (const { command } of npmCommands) {
+      expect(command).toContain('NPM_DIR="$(mktemp -d "${RUNNER_TEMP}/npm.XXXXXX")"');
+      expect(command).toContain('cd "${NPM_DIR}"');
+    }
   });
 
   it("takes the publish contract from package.json rather than from flags", () => {

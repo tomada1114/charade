@@ -108,7 +108,10 @@ jobs:
           PACKAGE="$(node --input-type=module -e 'import manifest from "./package.json" with { type: "json" }; process.stdout.write(manifest.name)')"
           VERSION="$(node --input-type=module -e 'import manifest from "./package.json" with { type: "json" }; process.stdout.write(manifest.version)')"
           mkdir -p dist
-          npm pack "${PACKAGE}@${VERSION}" --pack-destination dist
+          # npm refuses to run inside this checkout (devEngines names pnpm),
+          # so every npm call that is not --global runs from an empty folder.
+          NPM_DIR="$(mktemp -d "${RUNNER_TEMP}/npm.XXXXXX")"
+          (cd "${NPM_DIR}" && npm pack "${PACKAGE}@${VERSION}" --pack-destination "${GITHUB_WORKSPACE}/dist")
           TARBALL="$(find dist -maxdepth 1 -name '*.tgz' -type f)"
           test "$(printf '%s\n' "${TARBALL}" | sed '/^$/d' | wc -l | tr -d ' ')" = "1"
           mv "${TARBALL}" dist/package.tgz
@@ -125,7 +128,10 @@ jobs:
       # its own identifier (verify-tag's `dist_tag` output).
       - name: Publish with npm trusted publishing and provenance
         if: steps.registry.outputs.published != 'true'
-        run: npm publish dist/package.tgz --tag "${{ steps.verify-tag.outputs.dist_tag }}"
+        run: |
+          NPM_DIR="$(mktemp -d "${RUNNER_TEMP}/npm.XXXXXX")"
+          cd "${NPM_DIR}"
+          npm publish "${GITHUB_WORKSPACE}/dist/package.tgz" --tag "${{ steps.verify-tag.outputs.dist_tag }}"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
