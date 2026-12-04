@@ -23,7 +23,7 @@ The first release.
 - `define…` functions for adding your own actions, expressions, props, backdrops,
   effects and sounds, with a parameter specification an agent can read.
 - The `charade` command: `check` reports problems each with how to fix it, `sheet` and
-  `frame` write PNGs to look at, `render` writes an MP4 with AAC sound through the
+  `frame` write PNG images to look at, `render` writes an MP4 with AAC sound through the
   system's ffmpeg, and `catalog` lists the built-in vocabulary with sample images.
 - Agent Skills (`charade-scene`, `charade-vocabulary`), installed with
   `npx skills add tomada1114/charade`.
