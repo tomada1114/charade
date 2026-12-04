@@ -14,10 +14,6 @@ Tell an AI coding agent such as Claude Code your idea in a sentence. It writes t
 scene, looks at its own frames, fixes what reads wrong, and hands you an MP4. You never
 have to touch the code.
 
-> [!NOTE]
->
-> charade is not on npm yet. The commands below work once the first release is out.
-
 ## Examples
 
 <p align="center">
