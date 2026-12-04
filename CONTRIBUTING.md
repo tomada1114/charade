@@ -44,6 +44,26 @@ tooling changes with no release impact need no release record. During the 0.x pe
 breaking change uses a minor bump and must include migration instructions; after 1.0 it
 uses a major bump.
 
+## Cutting a release
+
+From a clean `main` that matches `origin/main`, a maintainer runs:
+
+```sh
+pnpm release          # patch: 0.1.0 -> 0.1.1
+pnpm release minor    # 0.1.0 -> 0.2.0
+pnpm release major    # 0.1.0 -> 1.0.0
+```
+
+`scripts/release.mjs` bumps `package.json`, writes the `CHANGELOG.md` section from the
+Conventional Commit subjects since the last `vX.Y.Z` tag (`feat` under Added; `perf` and
+`deps` under Changed; `fix` under Fixed; `security` under Security; a `!` marks a
+breaking change; other types are left out), opens the release pull request, merges it
+once every check has passed, and pushes the annotated tag. `release.yml` then publishes
+from that tag once the `release` environment is approved. It stops, saying what to do
+next, when `main` is not clean and current, the last version has no tag, the next tag
+exists, or nothing since the last tag is a change a consumer would notice. A prerelease
+is cut by hand ("Cutting a prerelease" below).
+
 ## First release
 
 `release.yml` publishes through npm trusted publishing (OIDC, `id-token: write`,
@@ -64,7 +84,13 @@ package onto the registry a different way before trusted publishing can take ove
    2FA enabled, or generate a granular, scoped npm automation token and use it exactly
    once. This repository has no opinion between the two; `release.yml` itself carries no
    token and only ever drives OIDC trusted publishing, so either method is equally fine
-   for this one manual step.
+   for this one manual step. Inside this repository npm refuses to run at all, since
+   `devEngines` names pnpm, so pack the tarball and publish it from another folder:
+   `pnpm pack --pack-destination <dir>`, then in `<dir>`
+   `npm publish <tarball> --provenance=false` (provenance needs CI's OIDC). npm may hold
+   a new name's first version for review, showing a `0.0.0-stage` placeholder meanwhile;
+   wait for `npm view @tomada1114/charade versions` to list it rather than publishing
+   again.
 4. Register npm trusted publishing for the now-existing package, pointing it at this
    repository's `release.yml` workflow.
 5. Revoke or delete the one-time publish token — it should never be needed again once

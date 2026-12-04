@@ -51,6 +51,7 @@ pnpm check         # the full gate, including build, docs, and packaging
 pnpm fix           # ESLint autofix, then Prettier
 pnpm test          # tests only
 pnpm test:coverage # tests with the coverage thresholds enforced
+pnpm release       # a maintainer's release: PR, merge, tag (patch|minor|major)
 pnpm build         # emit dist/ from src/
 pnpm package:check # build and pack once, then run every artifact check
 pnpm package:smoke # install the tarball into throwaway consumers and run it
