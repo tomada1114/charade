@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Release pull requests update this file as part of the reviewed release process.
 
+## [0.1.1] - 2026-12-04
+
+### Fixed
+
+- run release npm commands outside the checkout (#128)
+
 ## [0.1.0] - 2026-12-03
 
 The first release.
@@ -28,4 +34,5 @@ The first release.
 - Agent Skills (`charade-scene`, `charade-vocabulary`), installed with
   `npx skills add tomada1114/charade`.
 
+[0.1.1]: https://github.com/tomada1114/charade/releases/tag/v0.1.1
 [0.1.0]: https://github.com/tomada1114/charade/releases/tag/v0.1.0
