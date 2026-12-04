@@ -55,7 +55,7 @@ package onto the registry a different way before trusted publishing can take ove
    to. A 404 from the command below means nobody has published it yet:
 
    ```sh
-   npm view charade
+   npm view @tomada1114/charade
    ```
 
 2. Create the `release` GitHub Environment — the name `release.yml`'s
@@ -82,7 +82,7 @@ Releases are driven by a reviewed release PR and an annotated `vX.Y.Z` tag match
 npm already contains the version, never publish that version again — verify it first:
 
 ```sh
-npm view charade@X.Y.Z version
+npm view @tomada1114/charade@X.Y.Z version
 ```
 
 `pnpm release:status` checks the current manifest's exact version. Registry or
@@ -99,7 +99,7 @@ version:
   still resolves but warns, then ship a patch release with the fix:
 
   ```sh
-  npm deprecate charade@X.Y.Z "<reason>"
+  npm deprecate @tomada1114/charade@X.Y.Z "<reason>"
   ```
 
 - **Harmful or leaking** (a real vulnerability, a leaked secret, or actively broken
@@ -107,8 +107,8 @@ version:
   version, file a GitHub Security Advisory, then ship the fix:
 
   ```sh
-  npm dist-tag add charade@GOOD.X.Y.Z latest
-  npm deprecate charade@BAD.X.Y.Z "<reason>"
+  npm dist-tag add @tomada1114/charade@GOOD.X.Y.Z latest
+  npm deprecate @tomada1114/charade@BAD.X.Y.Z "<reason>"
   ```
 
 - **Unpublish** only inside npm's 72-hour window, and only for a version that should
@@ -128,8 +128,8 @@ prerelease identifier (`rc`, `next`, …) out of the version and:
   plain install still resolves to `latest`:
 
   ```sh
-  npm install charade@rc
-  npm install charade
+  npm install @tomada1114/charade@rc
+  npm install @tomada1114/charade
   ```
 
 - creates the GitHub Release marked as a pre-release.

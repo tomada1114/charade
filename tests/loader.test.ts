@@ -126,8 +126,8 @@ describe("versions", () => {
   it("reads the version the scene's folder would resolve", () => {
     write(
       root,
-      "node_modules/charade/package.json",
-      JSON.stringify({ name: "charade", version: "9.9.9" }),
+      "node_modules/@tomada1114/charade/package.json",
+      JSON.stringify({ name: "@tomada1114/charade", version: "9.9.9" }),
     );
     expect(localVersion(path.join(root, "scene.ts"))).toBe("9.9.9");
   });
@@ -145,8 +145,8 @@ describe("versions", () => {
     const folder = path.join(root, "bare");
     write(
       folder,
-      "node_modules/charade/package.json",
-      JSON.stringify({ name: "charade" }),
+      "node_modules/@tomada1114/charade/package.json",
+      JSON.stringify({ name: "@tomada1114/charade" }),
     );
     expect(localVersion(path.join(folder, "scene.ts"))).toBeUndefined();
   });
@@ -622,9 +622,9 @@ describe("the built CLI in a child process", () => {
   it("resolves charade to its own copy from every importer, despite another version (R3)", () => {
     write(
       work,
-      "node_modules/charade/package.json",
+      "node_modules/@tomada1114/charade/package.json",
       JSON.stringify({
-        name: "charade",
+        name: "@tomada1114/charade",
         version: "9.9.9",
         type: "module",
         exports: { ".": "./index.js", "./package.json": "./package.json" },
@@ -632,7 +632,7 @@ describe("the built CLI in a child process", () => {
     );
     write(
       work,
-      "node_modules/charade/index.js",
+      "node_modules/@tomada1114/charade/index.js",
       'throw new Error("LOCAL_COPY_IMPORTED");\n',
     );
     write(

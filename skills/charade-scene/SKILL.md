@@ -22,33 +22,34 @@ work, and a scene nobody looked at is not finished.
 
 ## Before you start
 
-- Node 24 or newer (`node --version`). Run every command as `npx charade <command>`; it
-  works in an empty folder, and the scene's `import "charade"` resolves to the CLI
-  itself, so nothing else has to be installed.
+- Node 24 or newer (`node --version`). Run every command as
+  `npx @tomada1114/charade <command>`; it works in an empty folder, and the scene's
+  `import "charade"` resolves to the CLI itself, so nothing else has to be installed.
 - `render` needs `ffmpeg` on `PATH`; the other commands do not. Without it `render` says
   how to install it and writes nothing. Ask the person before installing anything.
-- `npx charade <command> --help` lists a command's flags. Every command takes `--json`.
+- `npx @tomada1114/charade <command> --help` lists a command's flags. Every command
+  takes `--json`.
 
 ## The loop
 
-1. **Read the vocabulary.** Run `npx charade catalog` and read all of it, every time: it
-   lists the actions, expressions, props, backdrops, effects and sounds of the installed
-   version with their parameters, marks, moods and a sound's `length:`, then the rig
-   (joints, limits, effectors, face channels, conventions). Never write a name or a
-   parameter from memory. `npx charade catalog <name>` shows one item;
-   `npx charade catalog --images` writes a sample image of each into `charade-catalog/`.
-   Open the ones you plan to use.
+1. **Read the vocabulary.** Run `npx @tomada1114/charade catalog` and read all of it,
+   every time: it lists the actions, expressions, props, backdrops, effects and sounds
+   of the installed version with their parameters, marks, moods and a sound's `length:`,
+   then the rig (joints, limits, effectors, face channels, conventions). Never write a
+   name or a parameter from memory. `npx @tomada1114/charade catalog <name>` shows one
+   item; `npx @tomada1114/charade catalog --images` writes a sample image of each into
+   `charade-catalog/`. Open the ones you plan to use.
 2. **Plan the acting** as beats before writing code (see Acting).
 3. **Write the scene** as one file, such as `idea.ts` (see The scene file).
-4. **Check:** `npx charade check idea.ts`. Each finding has a `fix:` line; do what it
-   says. Exit code 0 is clean (warnings allowed), 1 is error findings, 2 is could not
-   run.
+4. **Check:** `npx @tomada1114/charade check idea.ts`. Each finding has a `fix:` line;
+   do what it says. Exit code 0 is clean (warnings allowed), 1 is error findings, 2 is
+   could not run.
 5. **Look** (see Looking). Open every image you write.
 6. **Fix and repeat 4–5** until the pictures show the idea to someone who has not read
    the code. Expect several passes; the first version is rarely right.
-7. **Render:** `npx charade render idea.ts` writes `idea.mp4` beside the scene. It
-   checks first and stops on an error finding; a warning does not stop it. Tell the
-   person the path and what the clip shows.
+7. **Render:** `npx @tomada1114/charade render idea.ts` writes `idea.mp4` beside the
+   scene. It checks first and stops on an error finding; a warning does not stop it.
+   Tell the person the path and what the clip shows.
 
 ## The scene file
 
@@ -182,9 +183,9 @@ You cannot hear, so:
   on the one it starts in.
 - `ERR_CHECK_SOUND_CLIPS` means sounds played together go past full scale: lower a
   `volume`, or move one of them.
-- `npx charade catalog --images` writes `sound.<name>.png`: the waveform over its
-  spectrogram, louder darker, with a tick at every frame. Look at it to learn a sound's
-  shape before timing it.
+- `npx @tomada1114/charade catalog --images` writes `sound.<name>.png`: the waveform
+  over its spectrogram, louder darker, with a tick at every frame. Look at it to learn a
+  sound's shape before timing it.
 - Some built-ins make their own sound, and their descriptions say which and when: a
   `throw` whooshes at its release, an `impact`, `speedLines`, `sparkle` or `sweat` plays
   once at its start, and `walk` and `run` tap a `step` at each footfall only with
@@ -214,12 +215,12 @@ You cannot hear, so:
 
 Four ways to see; use more than one on every pass.
 
-| Command                                  | Gives                                                                    | Look for                             |
-| ---------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------ |
-| `npx charade sheet idea.ts`              | `idea.sheet.png`: twelve frames across the scene, each with time, frame  | does the story read, cell by cell?   |
-| `npx charade frame idea.ts --at 1.5`     | `idea.frame-45.png`: one frame, full size                                | the face, a hand on a prop, one pose |
-| `npx charade sheet idea.ts --ghost hero` | `idea.ghost.png`: one actor's motion overlaid, faint to solid in time    | the path and rhythm of a move        |
-| `npx charade check idea.ts --at 1.5`     | the state as text: where pelvis, head, hands, feet and props are; joints | the numbers to correct a pose with   |
+| Command                                              | Gives                                                                    | Look for                             |
+| ---------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------ |
+| `npx @tomada1114/charade sheet idea.ts`              | `idea.sheet.png`: twelve frames across the scene, each with time, frame  | does the story read, cell by cell?   |
+| `npx @tomada1114/charade frame idea.ts --at 1.5`     | `idea.frame-45.png`: one frame, full size                                | the face, a hand on a prop, one pose |
+| `npx @tomada1114/charade sheet idea.ts --ghost hero` | `idea.ghost.png`: one actor's motion overlaid, faint to solid in time    | the path and rhythm of a move        |
+| `npx @tomada1114/charade check idea.ts --at 1.5`     | the state as text: where pelvis, head, hands, feet and props are; joints | the numbers to correct a pose with   |
 
 - `--at` takes seconds (`1.5`, `1.5s`) or a frame (`45f`). `sheet` narrows with
   `--from 1 --to 2` (twelve frames inside that range), `--times 0,0.5,45f` (those

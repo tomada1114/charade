@@ -109,12 +109,12 @@ export default scene({ rows: 3 }, (stage) => {
 });
 ```
 
-`npx charade render rock.ts` turned it into that MP4 on the defaults: 1080×1080, 30 fps,
-H.264 in yuv420p, 275 frames. The mover wheeling the cart out of the frame is meant, so
-`check` only warns about it and `render` goes ahead:
+`npx @tomada1114/charade render rock.ts` turned it into that MP4 on the defaults:
+1080×1080, 30 fps, H.264 in yuv420p, 275 frames. The mover wheeling the cart out of the
+frame is meant, so `check` only warns about it and `render` goes ahead:
 
 ```sh
-npx charade check rock.ts
+npx @tomada1114/charade check rock.ts
 # warning ERR_CHECK_OFF_FRAME: row2/prop/cart/0 leaves the visible area of row 2, …
 # warning ERR_CHECK_OFF_FRAME: row2/prop/rock/0 leaves the visible area of row 2, …
 # warning ERR_CHECK_OFF_FRAME: row2/actor/mover/0 leaves the visible area of row 2, …
@@ -177,18 +177,18 @@ export default scene((stage) => {
 Then check it, look at it, and render it:
 
 ```sh
-npx charade check idea.ts    # problems, each with how to fix it
-npx charade sheet idea.ts    # idea.sheet.png: frames across the scene
-npx charade render idea.ts   # idea.mp4
+npx @tomada1114/charade check idea.ts    # problems, each with how to fix it
+npx @tomada1114/charade sheet idea.ts    # idea.sheet.png: frames across the scene
+npx @tomada1114/charade render idea.ts   # idea.mp4
 ```
 
-| Command                                 | Does                                                             |
-| --------------------------------------- | ---------------------------------------------------------------- |
-| `npx charade render <scene.ts>`         | writes an MP4 next to the scene (the only one that needs ffmpeg) |
-| `npx charade check <scene.ts>`          | reports problems, each with how to fix it                        |
-| `npx charade sheet <scene.ts>`          | writes a contact sheet PNG of frames across the scene            |
-| `npx charade frame <scene.ts> --at 1.5` | writes one frame as a PNG (`--at` takes `1.5s` or `45f`)         |
-| `npx charade catalog [name]`            | lists the built-in actions, props, sounds and more               |
+| Command                                             | Does                                                             |
+| --------------------------------------------------- | ---------------------------------------------------------------- |
+| `npx @tomada1114/charade render <scene.ts>`         | writes an MP4 next to the scene (the only one that needs ffmpeg) |
+| `npx @tomada1114/charade check <scene.ts>`          | reports problems, each with how to fix it                        |
+| `npx @tomada1114/charade sheet <scene.ts>`          | writes a contact sheet PNG of frames across the scene            |
+| `npx @tomada1114/charade frame <scene.ts> --at 1.5` | writes one frame as a PNG (`--at` takes `1.5s` or `45f`)         |
+| `npx @tomada1114/charade catalog [name]`            | lists the built-in actions, props, sounds and more               |
 
 Every command takes `--help` and `--json`. Exit codes: 0 success, 1 error findings, 2
 could not run.

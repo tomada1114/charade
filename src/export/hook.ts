@@ -77,7 +77,7 @@ export function ownVersion(): string {
 }
 
 /**
- * The version of `charade` that the folder of `sceneFile` would resolve, read from its
+ * The version of `@tomada1114/charade` that the folder of `sceneFile` would resolve, read from its
  * manifest without importing it; `undefined` when there is none.
  *
  * @remarks Call it before {@link installResolveHook}: a failed lookup would otherwise be
@@ -85,7 +85,9 @@ export function ownVersion(): string {
  */
 export function localVersion(sceneFile: string): string | undefined {
   try {
-    return readVersion(createRequire(sceneFile).resolve("charade/package.json"));
+    return readVersion(
+      createRequire(sceneFile).resolve("@tomada1114/charade/package.json"),
+    );
   } catch {
     return undefined;
   }

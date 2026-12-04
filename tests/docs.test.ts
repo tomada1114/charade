@@ -29,24 +29,9 @@ import { CharadeError, checkReport, exitCodeFor, type Scene } from "../src/index
 // fails the moment a signature changes, in the same PR, before a release.
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
-/** Read a required string field off a parsed JSON value, or fail loudly. */
-function requireStringField(value: unknown, key: string): string {
-  const field = readString(value, key);
-  if (typeof field !== "string") {
-    throw new Error(`expected "${key}" to be a string field`);
-  }
-  return field;
-}
-
-// Read from package.json rather than hardcoding the bootstrap-substituted name
-// literally: a `const packageName = "<name>";` assignment is reformatted by
-// Prettier onto two lines once the substituted name is long enough to push the
-// line past printWidth, and the checked-in single-line form would then no
-// longer match what `prettier --check` expects (see #113).
-const packageManifest = parseJson(
-  readFileSync(path.join(repoRoot, "package.json"), "utf8"),
-);
-const packageName = requireStringField(packageManifest, "name");
+// Snippets import the bare specifier a scene uses, which the CLI's resolve hook maps
+// to its own copy. It is not the published package name, `@tomada1114/charade`.
+const sceneSpecifier = "charade";
 
 /** One documented, compilable snippet. */
 interface Snippet {
@@ -127,7 +112,7 @@ function exampleSnippets(): Snippet[] {
       const fixture = SNIPPET_FIXTURES.get(exportedName) ?? "";
       snippets.push({
         label: `${relativeFile}'s @example for ${exportedName}`,
-        source: `${fixture}import { ${exportedName} } from ${JSON.stringify(packageName)};\n${fence[1] ?? ""}`,
+        source: `${fixture}import { ${exportedName} } from ${JSON.stringify(sceneSpecifier)};\n${fence[1] ?? ""}`,
       });
     }
   }
@@ -161,7 +146,7 @@ function writeSnippetProject(dir: string, snippet: Snippet): void {
           typeRoots: [
             path.join(repoRoot, "node_modules", "@types").split(path.sep).join("/"),
           ],
-          paths: { [packageName]: [indexPath] },
+          paths: { [sceneSpecifier]: [indexPath] },
         },
         include: ["snippet.ts"],
       },

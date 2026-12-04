@@ -72,18 +72,18 @@ export default scene((stage) => {
 チェックして、絵で確かめて、書き出します。
 
 ```sh
-npx charade check idea.ts    # 問題点と、その直し方
-npx charade sheet idea.ts    # idea.sheet.png：シーン全体のコマを並べた画像
-npx charade render idea.ts   # idea.mp4
+npx @tomada1114/charade check idea.ts    # 問題点と、その直し方
+npx @tomada1114/charade sheet idea.ts    # idea.sheet.png：シーン全体のコマを並べた画像
+npx @tomada1114/charade render idea.ts   # idea.mp4
 ```
 
-| コマンド                                | 内容                                                      |
-| --------------------------------------- | --------------------------------------------------------- |
-| `npx charade render <scene.ts>`         | MP4 をシーンの隣に書き出す（ffmpeg が必要なのはこれだけ） |
-| `npx charade check <scene.ts>`          | 問題点を直し方つきで報告する                              |
-| `npx charade sheet <scene.ts>`          | シーン全体のコマを並べた PNG を書き出す                   |
-| `npx charade frame <scene.ts> --at 1.5` | 1 コマを PNG で書き出す（`--at` は `1.5s` や `45f` も可） |
-| `npx charade catalog [name]`            | 組み込みの動作・小道具・効果音などを一覧する              |
+| コマンド                                            | 内容                                                      |
+| --------------------------------------------------- | --------------------------------------------------------- |
+| `npx @tomada1114/charade render <scene.ts>`         | MP4 をシーンの隣に書き出す（ffmpeg が必要なのはこれだけ） |
+| `npx @tomada1114/charade check <scene.ts>`          | 問題点を直し方つきで報告する                              |
+| `npx @tomada1114/charade sheet <scene.ts>`          | シーン全体のコマを並べた PNG を書き出す                   |
+| `npx @tomada1114/charade frame <scene.ts> --at 1.5` | 1 コマを PNG で書き出す（`--at` は `1.5s` や `45f` も可） |
+| `npx @tomada1114/charade catalog [name]`            | 組み込みの動作・小道具・効果音などを一覧する              |
 
 どのコマンドも `--help` と `--json`
 を受け付けます。終了コードは 0 が成功、1 がエラーの指摘あり、2 が実行できなかった場合です。
