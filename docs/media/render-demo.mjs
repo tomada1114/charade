@@ -8,7 +8,7 @@
 //   node docs/media/render-demo.mjs gif                       docs/media/debugging.gif
 //
 // --loud is the cut for social media: harder shakes, flashes, and the sound turned up
-// to -14 LUFS. Everything is written to --out=<dir>, by default a folder in the system's
+// to -20 LUFS. Everything is written to --out=<dir>, by default a folder in the system's
 // temporary directory; gif writes the README's GIF in place.
 import { spawn } from "node:child_process";
 import console from "node:console";
@@ -172,7 +172,7 @@ async function mp4() {
   const wav = path.join(out, `${name}.wav`);
   writeFileSync(wav, encodeWav(mixScene(timeline, total)));
   const target = path.join(out, `${name}.mp4`);
-  const audio = loud ? ["-af", "loudnorm=I=-14:TP=-1:LRA=11"] : [];
+  const audio = loud ? ["-af", "loudnorm=I=-20:TP=-1:LRA=11"] : [];
   const { child, done } = ffmpeg(
     [
       "-f",
