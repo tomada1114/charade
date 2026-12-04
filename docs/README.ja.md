@@ -23,8 +23,8 @@ Code などの AI コーディングエージェントにアイデアをひと�
 
 ## はじめかた
 
-Node.js 24 以上と、Claude Code など [Agent Skills](https://agentskills.io)
-を読めるエージェントが必要です。
+Node.js 24 以上と、[Agent Skills](https://agentskills.io) を読める AI
+コーディングエージェント（Claude Code、Codex など）が必要です。
 
 **1. ffmpeg を入れる**。MP4 の書き出しに使います（`ffmpeg -version` が動くなら不要）。
 
@@ -37,8 +37,11 @@ winget install Gyan.FFmpeg     # Windows
 **2. スキルをエージェントに入れる**。
 
 ```sh
-npx skills add tomada1114/charade
+npx skills add tomada1114/charade --skill charade-scene charade-vocabulary
 ```
+
+どのエージェントに入れるかを聞かれます。`--skill` で charade が配布する 2
+つのスキルだけを選び、このリポジトリ自身の開発用スキルは入れません。
 
 **3. クリップを頼む**。空のフォルダでエージェントを開き、こう頼みます。
 
@@ -46,6 +49,15 @@ npx skills add tomada1114/charade
 
 これだけです。charade 本体のインストールは不要で、エージェントが `npx`
 で動かし、`idea.mp4` の場所を教えてくれます。
+
+ほかにも 1 行で頼めます:
+
+- `charade で、動かない岩を押し続けて、あきらめて座り込むクリップを作って`
+- `charade で 2 段の比較を作って。箱を手で運ぶ人と、台車で運ぶ人`
+- `スライド用に 5 秒の charade クリップを作って。電球がチーンと光る`
+- `charade で、遅刻して汗をかきながら走る人のクリップを作って`
+- `idea.ts の喜び方をもっと大きくして、ひらめいたときにチーンと鳴らして`
+- `charade に傘がないので追加して、傘を開く人のクリップを作って`
 
 頼み方のコツ:
 
