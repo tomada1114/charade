@@ -1084,6 +1084,17 @@ describe("the release workflow preserves the reviewed artifact", () => {
     expect(source).toContain("pnpm run check:source");
   });
 
+  it("names the repository for gh in the release job, which has no checkout", () => {
+    // Without a checkout gh fails with "not a git repository"; v0.1.1's
+    // GitHub Release step failed there.
+    const release = jobsOf(scan(source)).find((job) => job.name === "github-release");
+
+    expect(release).toBeDefined();
+    expect(release?.body.map((line) => line.text)).toContain(
+      "GH_REPO: ${{ github.repository }}",
+    );
+  });
+
   it("runs every non-global npm command outside the checkout", () => {
     // npm exits with EBADDEVENGINES inside this repository, because
     // package.json's devEngines names pnpm; v0.1.0's first release run failed

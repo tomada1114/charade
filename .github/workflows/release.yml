@@ -155,6 +155,8 @@ jobs:
       - name: Create or repair the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          # This job has no checkout, so gh cannot infer the repository.
+          GH_REPO: ${{ github.repository }}
           PRERELEASE: ${{ needs.publish.outputs.prerelease }}
         run: |
           RELEASE_FLAGS=(--verify-tag --generate-notes)
