@@ -1146,15 +1146,20 @@ function drawEffects(ctx: ShapeContext, t: number): void {
   const local = t - ENTER - 0.05;
   if (local > 0) {
     const colours = ["#ef476f", "#ffd166", "#06d6a0", "#118ab2", "#7209b7", "#f8961e"];
-    for (let i = 0; i < 90; i++) {
+    // A steady stream rather than one burst: each piece starts at its own time, from
+    // above the top edge, at its own speed, so they never fall as a single layer.
+    const pieces = 70;
+    for (let i = 0; i < pieces; i++) {
       const r = rand(i, 1);
+      const age = local - 2.6 * ((i + rand(i, 2)) / pieces);
+      if (age < 0) continue;
+      const y = 2.05 - (0.4 + 0.4 * rand(i, 3)) * age;
+      if (y < 0) continue;
       const x = -0.85 + 1.75 * ((i * 0.618 + r) % 1);
-      const y = 1.9 - (0.45 + 0.4 * r) * (local - 0.5 * r) * 1.2;
-      if (local < 0.5 * r || y < 0) continue;
-      const spin = local * (4 + 6 * r) + i;
+      const spin = age * (4 + 6 * r) + i;
       ctx.fillStyle = colours[i % colours.length] ?? "#111111";
       ctx.save();
-      ctx.translate(x + 0.05 * Math.sin(local * 3 + i), y);
+      ctx.translate(x + 0.06 * Math.sin(age * (2 + 2 * r) + i), y);
       ctx.rotate(spin);
       ctx.scale(1, Math.cos(spin * 1.3));
       ctx.fillRect(-0.025, -0.012, 0.05, 0.024);
