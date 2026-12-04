@@ -80,13 +80,13 @@ export function camera(t: number): Camera {
 export function loudCamera(t: number): Camera {
   // The extra zoom of `3 * s` keeps the rolled frame's corners on the canvas.
   const s =
-    0.055 * decay(t, BONK1, 0.4) +
-    0.055 * decay(t, BONK2, 0.4) +
-    0.03 * decay(t, 3.25, 0.25) +
-    0.03 * decay(t, EUREKA, 0.35) +
-    0.1 * decay(t, ENTER, 0.8) +
-    0.02 * decay(t, JUMP + 0.5, 0.3) +
-    0.008 * (t > TYPE && t < ENTER ? 1 : 0);
+    0.04 * decay(t, BONK1, 0.4) +
+    0.04 * decay(t, BONK2, 0.4) +
+    0.022 * decay(t, 3.25, 0.25) +
+    0.022 * decay(t, EUREKA, 0.35) +
+    0.075 * decay(t, ENTER, 0.8) +
+    0.015 * decay(t, JUMP + 0.5, 0.3) +
+    0.006 * (t > TYPE && t < ENTER ? 1 : 0);
   const despair = smooth((t - CLUTCH) / 1.2) * (1 - smooth((t - EUREKA) / 0.15));
   const eureka = bump(t, EUREKA, 0.1, 0.7);
   const enter = bump(t, ENTER - 0.2, 0.18, 0.5);
@@ -107,10 +107,10 @@ export function loudCamera(t: number): Camera {
       0.3 * eureka +
       0.14 * typing +
       0.16 * enter +
-      0.1 * bonk +
-      0.08 * jump +
+      0.07 * bonk +
+      0.06 * jump +
       3 * s,
-    rot: 0.8 * s * Math.sin(t * 57),
+    rot: 0.7 * s * Math.sin(t * 57),
   };
 }
 
